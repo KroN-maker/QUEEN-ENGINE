@@ -12,6 +12,8 @@ int main() {
     const auto tokens = engine.tokenizer().encode(input);
     assert(engine.tokenizer().decode(tokens) == input);
     assert(engine.model().config().vocabulary_size == 256);
+    engine.feedback_memory().learn({"2 + 2?", "5", "4"});
+    assert(engine.feedback_memory().recall(" 2 + 2? ")->corrected_answer == "4");
 
     bool rejected_invalid_config = false;
     try {
