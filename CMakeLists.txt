@@ -8,6 +8,7 @@ add_library(queen_core
     src/core/engine.cpp
     src/learning/feedback_memory.cpp
     src/neural/bigram_model.cpp
+    src/neural/cross_entropy.cpp
     src/neural/model.cpp
     src/tokenizer/byte_tokenizer.cpp
 )
@@ -38,6 +39,10 @@ if(QUEEN_BUILD_TESTS)
     add_executable(queen_feedback_memory_test tests/feedback_memory_test.cpp)
     target_link_libraries(queen_feedback_memory_test PRIVATE queen_core)
     add_test(NAME queen_feedback_memory_test COMMAND queen_feedback_memory_test)
+
+    add_executable(queen_cross_entropy_gradient_test tests/cross_entropy_gradient_test.cpp)
+    target_link_libraries(queen_cross_entropy_gradient_test PRIVATE queen_core)
+    add_test(NAME queen_cross_entropy_gradient_test COMMAND queen_cross_entropy_gradient_test)
 
     add_executable(queen_bigram_training_test tests/bigram_training_test.cpp)
     target_link_libraries(queen_bigram_training_test PRIVATE queen_core)
