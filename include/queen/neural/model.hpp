@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace queen::neural {
@@ -14,15 +15,29 @@ struct ModelConfig {
     std::uint64_t initialization_seed = 1;
 };
 
-// Original QUEEN model API. The first implementation milestone deliberately
-// exposes configuration and validation before claiming trained generation.
+// Decoder-only Transformer initialized from a reproducible random seed.
+// It is an untrained research model until optimized on a training corpus.
 class Model final {
 public:
     explicit Model(ModelConfig config);
+    ~Model();
+
+    Model(const Model&) = delete;
+    Model& operator=(const Model&) = delete;
+    Model(Model&&) noexcept;
+    Model& operator=(Model&&) noexcept;
+
     [[nodiscard]] const ModelConfig& config() const noexcept;
 
+    // Returns one vocabulary-logit vector per input token.
+    // Causal masking ensures position i cannot attend to positions > i.
+    [[nodiscard]] std::vector<std::vector<float>>
+    forward(const std::vector<std::uint32_t>& token_ids) const;
+
 private:
+    struct Impl;
     ModelConfig config_;
+    std::unique_ptr<Impl> impl_;
 };
 
 } // namespace queen::neural
