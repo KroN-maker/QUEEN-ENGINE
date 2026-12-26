@@ -8,14 +8,14 @@ QUEEN will not bundle or disguise GPT, Claude, Gemini, Qwen, Llama, or another p
 
 ## Current status
 
-This repository is the initial engineering foundation, **not yet a capable conversational AI**. No pretrained weights are included. A randomly initialized network cannot produce useful language until it is trained on a suitable dataset.
+The repository now contains an original decoder-only Transformer forward pass, explicit correction memory, and a genuinely trainable byte-level bigram baseline. The bigram baseline can update its own weights from approved corrections and save/load checkpoints. It is a tiny next-byte statistical model, **not a capable conversational AI**. The Transformer is still randomly initialized and does not yet have backpropagation.
 
 ## Planned components
 
 - **QUEEN Core** — model lifecycle, configuration, and runtime orchestration.
 - **QUEEN Neural** — an original decoder-only neural network architecture.
 - **QUEEN Tokenizer** — an original tokenizer and vocabulary format.
-- **QUEEN Trainer** — data preparation, training, checkpointing, and evaluation.
+- **QUEEN Trainer** — currently includes stable softmax cross-entropy, online SGD, loss evaluation, and checkpointing for the bigram baseline; Transformer training is still under development.
 - **QUEEN Memory** — conversation context and persistent memory, kept separate from learned weights.
 - **QUEEN Tools** — explicit tool interfaces for browser and application integrations.
 - **QUEEN Android** — a mobile inference adapter for KRONIX.
@@ -32,4 +32,4 @@ This repository is the initial engineering foundation, **not yet a capable conve
 
 Create a dependency-light C++20 core that builds on desktop and Android NDK, then implement and test the tokenizer, tensor primitives, model, and training pipeline incrementally.
 
-See [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+See [docs/ROADMAP.md](docs/ROADMAP.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and [docs/TRAINING_BASELINE.md](docs/TRAINING_BASELINE.md).
