@@ -15,6 +15,18 @@ int main() {
     engine.feedback_memory().learn({"2 + 2?", "5", "4"});
     assert(engine.feedback_memory().recall(" 2 + 2? ")->corrected_answer == "4");
 
+    const auto correction_bytes = engine.tokenizer().encode("2 + 2?\\n4");
+    std::vector<std::uint32_t> correction_tokens;
+    for (const auto token : correction_bytes) correction_tokens.push_back(token);
+    const float correction_loss_before =
+        engine.feedback_model().evaluate_loss(correction_tokens);
+    const auto correction_training = engine.train_from_feedback(20, 0.1F);
+    const float correction_loss_after =
+        engine.feedback_model().evaluate_loss(correction_tokens);
+    assert(correction_training.size() == 20);
+    assert(engine.feedback_model().training_steps() > 0);
+    assert(correction_loss_after < correction_loss_before);
+
     bool rejected_invalid_config = false;
     try {
         queen::neural::Model invalid({256, 128, 63, 2, 4, 1});
