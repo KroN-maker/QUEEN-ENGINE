@@ -20,7 +20,7 @@ cmake --build build --parallel
 
 Arguments are: UTF-8 text file, output checkpoint path, optional epochs (default 20), and optional learning rate (default 0.1). The tool reserves the final 10% of the byte stream for a simple validation-loss report. It prints train/validation loss before and after training and saves the trained checkpoint. The included `data/demo_corpus.txt` is an original smoke-test corpus, not a quality training dataset.
 
-## Learning from corrections
+## Preparing an auditable corpus\n\n`tools/prepare_corpus.py input.txt cleaned.txt manifest.json` validates strict UTF-8, rejects NUL bytes, removes blank lines, and removes exact duplicate lines after whitespace collapsing and Unicode case-folding. It preserves the first retained line's original spelling and writes a JSON manifest with SHA-256 hashes, byte/line counts, and a `license_reviewed: false` marker. This is conservative line-level cleanup only: it does not detect paraphrases, assess content quality, or verify copyright/licensing. CMake registers a demo preparation test when Python 3 is available.\n\n## Learning from corrections
 
 The engine can turn explicitly saved corrections into byte sequences and train the same baseline:
 
