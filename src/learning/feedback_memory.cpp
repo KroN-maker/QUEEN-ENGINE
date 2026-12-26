@@ -120,6 +120,10 @@ std::size_t FeedbackMemory::size() const noexcept {
     return corrections_.size();
 }
 
+const std::vector<Correction>& FeedbackMemory::corrections() const noexcept {
+    return corrections_;
+}
+
 void FeedbackMemory::save(const std::string& path) const {
     std::ofstream output(path, std::ios::binary | std::ios::trunc);
     if (!output) throw std::runtime_error("QUEEN cannot open feedback file for writing");
