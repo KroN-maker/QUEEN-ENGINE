@@ -1,6 +1,7 @@
 #include "queen/core/engine.hpp"
 
 #include <cassert>
+#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -19,5 +20,38 @@ int main() {
         rejected_invalid_config = true;
     }
     assert(rejected_invalid_config);
+
+    queen::neural::Model model({32, 16, 16, 2, 4, 1234});
+    const auto logits = model.forward({1, 2, 3});
+    assert(logits.size() == 3);
+    assert(logits[0].size() == 32);
+    for (const auto& row : logits) {
+        for (const float value : row) assert(std::isfinite(value));
+    }
+
+    // Same seed and config must produce exactly the same initial model output.
+    queen::neural::Model same_model({32, 16, 16, 2, 4, 1234});
+    const auto same_logits = same_model.forward({1, 2, 3});
+    assert(logits == same_logits);
+
+    // Causal attention: changing a future token cannot alter earlier logits.
+    const auto changed_future = model.forward({1, 9, 3});
+    assert(logits[0] == changed_future[0]);
+
+    bool rejected_long_context = false;
+    try {
+        (void)model.forward(std::vector<std::uint32_t>(17, 1));
+    } catch (const std::length_error&) {
+        rejected_long_context = true;
+    }
+    assert(rejected_long_context);
+
+    bool rejected_bad_token = false;
+    try {
+        (void)model.forward({32});
+    } catch (const std::out_of_range&) {
+        rejected_bad_token = true;
+    }
+    assert(rejected_bad_token);
     return 0;
 }
