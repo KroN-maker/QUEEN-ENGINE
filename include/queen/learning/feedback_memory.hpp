@@ -27,6 +27,7 @@ public:
     recall(const std::string& question) const;
 
     [[nodiscard]] std::size_t size() const noexcept;
+    [[nodiscard]] const std::vector<Correction>& corrections() const noexcept;
 
     // UTF-8 text file, one escaped record per line. Save is deterministic.
     void save(const std::string& path) const;
