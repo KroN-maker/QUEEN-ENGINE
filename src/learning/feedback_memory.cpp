@@ -4,6 +4,63 @@
 #include <fstream>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
+
+namespace queen::learning {
+namespace {
+
+std::string normalize(const std::string& value) {
+    std::string result;
+    result.reserve(value.size());
+    bool pending_space = false;
+    for (std::size_t i = 0; i < value.size();) {
+        const auto ch = static_cast<unsigned char>(value[i]);
+        if (ch < 0x80U) {
+            if (std::isspace(ch)) {
+                pending_space = !result.empty();
+                ++i;
+                continue;
+            }
+            if (pending_space) result.push_back(' ');
+            pending_space = false;
+            result.push_back(static_cast<char>(std::tolower(ch)));
+            ++i;
+            continue;
+        }
+
+        // UTF-8 lowercase mapping for Cyrillic А-Я and Ё.
+        if (i + 1U < value.size()) {
+            const auto next = static_cast<unsigned char>(value[i + 1U]);
+            if (ch == 0xD0U && next >= 0x90U && next <= 0xAFU) {
+                if (pending_space) result.push_back(' ');
+                pending_space = false;
+                result.push_back(static_cast<char>(0xD0U + (next >= 0xA0U ? 1U : 0U)));
+                result.push_back(static_cast<char>(next + (next >= 0xA0U ? 0xE0U : 0x20U)));
+                i += 2U;
+                continue;
+            }
+            if (ch == 0xD0U && next == 0x81U) {
+                if (pending_space) result.push_back(' ');
+                pending_space = false;
+                result.push_back(static_cast<char>(0xD1U));
+                result.push_back(static_cast<char>(0x91U));
+                i += 2U;
+                continue;
+            }
+        }
+        if (pending_space) result.push_back(' ');
+        pending_space = false;
+        result.push_back(static_cast<char>(ch));
+        ++i;
+    }
+    return result;
+}include "queen/learning/feedback_memory.hpp"
+
+#include <cctype>
+#include <fstream>
+#include <stdexcept>
+#include <string_view>
+#include <utility>
 
 namespace queen::learning {
 namespace {
