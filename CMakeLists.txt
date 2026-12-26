@@ -1,7 +1,8 @@
 cmake_minimum_required(VERSION 3.22)
-project(queen_engine VERSION 1.6.0 LANGUAGES CXX)
+project(queen_engine VERSION 1.7.0 LANGUAGES CXX)
 
 option(QUEEN_BUILD_TESTS "Build QUEEN tests" ON)
+option(QUEEN_BUILD_TOOLS "Build QUEEN training tools" ON)
 
 add_library(queen_core
     src/core/engine.cpp
@@ -13,6 +14,11 @@ add_library(queen_core
 target_include_directories(queen_core PUBLIC include)
 target_compile_features(queen_core PUBLIC cxx_std_20)
 set_target_properties(queen_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+if(QUEEN_BUILD_TOOLS)
+    add_executable(queen_train tools/queen_train.cpp)
+    target_link_libraries(queen_train PRIVATE queen_core)
+endif()
 
 if(QUEEN_BUILD_TESTS)
     enable_testing()
@@ -27,4 +33,12 @@ if(QUEEN_BUILD_TESTS)
     add_executable(queen_bigram_training_test tests/bigram_training_test.cpp)
     target_link_libraries(queen_bigram_training_test PRIVATE queen_core)
     add_test(NAME queen_bigram_training_test COMMAND queen_bigram_training_test)
+
+    if(QUEEN_BUILD_TOOLS)
+        add_test(NAME queen_train_demo
+            COMMAND queen_train
+                ${CMAKE_CURRENT_SOURCE_DIR}/data/demo_corpus.txt
+                ${CMAKE_CURRENT_BINARY_DIR}/queen_demo.ckpt
+                4 0.1)
+    endif()
 endif()
