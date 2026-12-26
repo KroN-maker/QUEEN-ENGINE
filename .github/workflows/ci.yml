@@ -12,8 +12,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Configure
-        run: cmake -S . -B build -DQUEEN_BUILD_TESTS=ON
+        run: cmake -S . -B build -DQUEEN_BUILD_TESTS=ON -DQUEEN_BUILD_TOOLS=ON
       - name: Build
         run: cmake --build build --parallel 2
       - name: Test
         run: ctest --test-dir build --output-on-failure
+      - name: Upload trained demo checkpoint
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: queen-demo-checkpoint
+          path: build/queen_demo.ckpt
+          if-no-files-found: error
+          retention-days: 14
