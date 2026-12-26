@@ -22,6 +22,15 @@ endif()
 
 if(QUEEN_BUILD_TESTS)
     enable_testing()
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME queen_corpus_prepare_demo
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tools/prepare_corpus.py
+                ${CMAKE_CURRENT_SOURCE_DIR}/data/demo_corpus.txt
+                ${CMAKE_CURRENT_BINARY_DIR}/queen_clean_demo.txt
+                ${CMAKE_CURRENT_BINARY_DIR}/queen_clean_demo.manifest.json)
+    endif()
     add_executable(queen_smoke_test tests/smoke_test.cpp)
     target_link_libraries(queen_smoke_test PRIVATE queen_core)
     add_test(NAME queen_smoke_test COMMAND queen_smoke_test)
