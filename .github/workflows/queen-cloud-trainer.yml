@@ -14,15 +14,35 @@ on:
         default: 1
         type: number
       learning_rate:
-        description: "Clipped-SGD learning rate (0, 1]"
+        description: "AdamW learning rate (0, 1]"
         required: true
-        default: "0.01"
+        default: "0.001"
         type: string
       checkpoint_every_steps:
         description: "Save interval in update steps; 0 disables interval saves"
         required: true
         default: 1000
         type: number
+      beta1:
+        description: "AdamW first-moment coefficient; keep unchanged when resuming"
+        required: true
+        default: "0.9"
+        type: string
+      beta2:
+        description: "AdamW second-moment coefficient; keep unchanged when resuming"
+        required: true
+        default: "0.999"
+        type: string
+      epsilon:
+        description: "AdamW numerical-stability constant; keep unchanged when resuming"
+        required: true
+        default: "0.00000001"
+        type: string
+      weight_decay:
+        description: "AdamW decoupled weight decay; keep unchanged when resuming"
+        required: true
+        default: "0.01"
+        type: string
       resume:
         description: "Resume the latest successful QUEEN checkpoint when available"
         required: true
@@ -133,6 +153,10 @@ jobs:
           EPOCHS: ${{ inputs.epochs }}
           LEARNING_RATE: ${{ inputs.learning_rate }}
           CHECKPOINT_EVERY_STEPS: ${{ inputs.checkpoint_every_steps }}
+          ADAMW_BETA1: ${{ inputs.beta1 }}
+          ADAMW_BETA2: ${{ inputs.beta2 }}
+          ADAMW_EPSILON: ${{ inputs.epsilon }}
+          ADAMW_WEIGHT_DECAY: ${{ inputs.weight_decay }}
         run: |
           set -euo pipefail
           ./build/queen_transformer_train \
@@ -140,7 +164,11 @@ jobs:
             "weights/queen_transformer.ckpt" \
             "$EPOCHS" \
             "$LEARNING_RATE" \
-            "$CHECKPOINT_EVERY_STEPS" | tee training.log
+            "$CHECKPOINT_EVERY_STEPS" \
+            "$ADAMW_BETA1" \
+            "$ADAMW_BETA2" \
+            "$ADAMW_EPSILON" \
+            "$ADAMW_WEIGHT_DECAY" | tee training.log
 
       - name: Write training summary
         if: always()
@@ -149,6 +177,10 @@ jobs:
           EPOCHS: ${{ inputs.epochs }}
           LEARNING_RATE: ${{ inputs.learning_rate }}
           CHECKPOINT_EVERY_STEPS: ${{ inputs.checkpoint_every_steps }}
+          ADAMW_BETA1: ${{ inputs.beta1 }}
+          ADAMW_BETA2: ${{ inputs.beta2 }}
+          ADAMW_EPSILON: ${{ inputs.epsilon }}
+          ADAMW_WEIGHT_DECAY: ${{ inputs.weight_decay }}
           RESUME: ${{ inputs.resume }}
         run: |
           {
@@ -158,6 +190,10 @@ jobs:
             echo "- Additional epochs: $EPOCHS"
             echo "- Learning rate: $LEARNING_RATE"
             echo "- Checkpoint interval: $CHECKPOINT_EVERY_STEPS steps"
+            echo "- AdamW beta1: $ADAMW_BETA1"
+            echo "- AdamW beta2: $ADAMW_BETA2"
+            echo "- AdamW epsilon: $ADAMW_EPSILON"
+            echo "- AdamW weight decay: $ADAMW_WEIGHT_DECAY"
             echo "- Resume enabled: $RESUME"
             echo
             echo "### Trainer output"
