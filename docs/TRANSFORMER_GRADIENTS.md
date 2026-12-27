@@ -68,6 +68,30 @@ RMSNorm scale, and all three Linear weight and bias sets.
 `queen_feed_forward_block_gradient_test` compares every input and parameter
 gradient against central finite differences on a deterministic small block.
 
+## Completed: causal multi-head attention residual block
+
+`neural::attention_block_forward` and
+`neural::attention_block_backward` compose the pre-norm causal attention
+residual path used by the Transformer. The block includes RMSNorm, separate
+Q/K/V linear projections, scaled dot-product attention for each head, the
+output projection, and the residual connection. All projection biases are
+included in the backward result.
+
+The backward pass differentiates the context/value product, the row-wise
+softmax, and the scaled Q/K score product. It then composes the Q/K/V and
+output-projection Linear gradients with RMSNorm and residual gradients.
+Future key positions are excluded in both forward and backward loops.
+
+`queen_attention_block_gradient_test` compares every input, norm-scale,
+projection-weight, and projection-bias derivative against central finite
+differences. It also checks that future-token probabilities are exactly zero,
+that changing a future token cannot alter earlier outputs, and that a future
+position receives no gradient when its own output is excluded from the loss.
+
+This is a standalone, fully differentiable attention residual block. It is not
+yet wired into `Model::forward`'s execution tape and does not update the
+model's Transformer parameters.
+
 ## Integration status
 
 These primitives and the composed feed-forward block are independently
@@ -76,7 +100,6 @@ not update Transformer parameters.
 
 ## Still not implemented
 
-- Gradients for attention, including causal attention softmax and Q/K/V paths.
 - Backpropagation for positional embeddings and complete Transformer parameters.
 - An end-to-end backward pass that connects the model output objective to every
   Transformer parameter.
@@ -88,10 +111,10 @@ Transformer.
 
 ## Next engineering steps
 
-1. Derive and finite-difference-check causal self-attention gradients,
-   including masking, softmax, and Q/K/V projections.
-2. Compose attention and feed-forward backward paths through a full Transformer
-   layer, with explicit cache ownership.
+1. Compose the tested attention and feed-forward backward blocks through a
+   complete Transformer layer, with explicit cache ownership.
+2. Add backward propagation for positional embeddings and connect all layer
+   gradients to the output objective.
 3. Build an end-to-end gradient check for a tiny deterministic Transformer.
-4. Only after these checks pass, introduce an optimizer and a controlled
-   Transformer training step.
+4. Only after the complete gradient check passes, introduce an optimizer and
+   a controlled Transformer training step.
