@@ -22,6 +22,15 @@ struct ModelTrainingResult {
     std::uint64_t training_step = 0;
 };
 
+// AdamW hyperparameters. The learning rate is supplied per training step so
+// callers can change schedules without discarding the optimizer moments.
+struct AdamWConfig {
+    float beta1 = 0.9F;
+    float beta2 = 0.999F;
+    float epsilon = 1.0e-8F;
+    float weight_decay = 0.01F;
+};
+
 // Decoder-only Transformer with a full next-token training path.
 // Parameters start from a reproducible random initialization; useful language
 // behavior requires training on a suitable, sufficiently large corpus.
@@ -53,8 +62,18 @@ public:
         const std::vector<std::uint32_t>& targets,
         float learning_rate);
 
-    // Saves model configuration, every trainable Transformer parameter, and
-    // the completed training-step count in a versioned binary checkpoint.
+    // Runs full-model backpropagation and one decoupled AdamW update. Gradients
+    // are globally clipped at norm 1.0 before moment accumulation. Optimizer
+    // moments and hyperparameters are included in versioned model checkpoints.
+    [[nodiscard]] ModelTrainingResult train_step_adamw(
+        const std::vector<std::uint32_t>& token_ids,
+        const std::vector<std::uint32_t>& targets,
+        float learning_rate,
+        const AdamWConfig& optimizer_config = {});
+
+    // Saves model configuration, every trainable Transformer parameter,
+    // the completed training-step count, and AdamW optimizer state when active.
+    // The loader remains compatible with legacy checkpoint version 1 files.
     // Writes to a temporary file before installing the completed checkpoint.
     void save(const std::filesystem::path& path) const;
 
@@ -63,8 +82,15 @@ public:
     [[nodiscard]] static Model load(const std::filesystem::path& path);
 
     [[nodiscard]] std::uint64_t training_steps() const noexcept;
+    [[nodiscard]] std::uint64_t optimizer_steps() const noexcept;
 
 private:
+    [[nodiscard]] ModelTrainingResult train_step_impl(
+        const std::vector<std::uint32_t>& token_ids,
+        const std::vector<std::uint32_t>& targets,
+        float learning_rate,
+        bool use_adamw,
+        const AdamWConfig& optimizer_config);
     struct Impl;
     ModelConfig config_;
     std::unique_ptr<Impl> impl_;

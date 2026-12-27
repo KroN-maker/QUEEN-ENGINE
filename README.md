@@ -8,9 +8,9 @@ QUEEN will not bundle or disguise GPT, Claude, Gemini, Qwen, Llama, or another p
 
 ## Current status
 
-The repository contains an original decoder-only Transformer with a complete next-token forward and backward path. Model::train_step updates token embeddings, positional embeddings, final RMSNorm, and every attention and SwiGLU feed-forward parameter using clipped SGD. The model can save and restore all those weights, its configuration, and its training-step count through a versioned binary checkpoint with corruption checks.
+The repository contains an original decoder-only Transformer with a complete next-token forward and backward path. The model supports clipped SGD and decoupled AdamW updates, with global gradient clipping. AdamW moments, its step counter, and its fixed hyperparameters are stored in versioned checkpoint v2; the loader remains compatible with checkpoint v1 files that contain model weights only.
 
-QUEEN Transformer Trainer 1.0 reads UTF-8 byte corpora in context-sized windows, reserves the final 10% for validation, reports training and validation loss after each epoch, saves checkpoints periodically and at epoch boundaries, and loads an existing checkpoint to continue updating its weights. The corpus is streamed from disk; the complete file is not loaded into RAM by the trainer.
+QUEEN Transformer AdamW Trainer 2.0 reads UTF-8 byte corpora in context-sized windows, reserves the final 10% for validation, reports training and validation loss after each epoch, saves checkpoints periodically and at epoch boundaries, and restores both model weights and AdamW optimizer state. The corpus is streamed from disk; the complete file is not loaded into RAM by the trainer. Each context window currently causes one optimizer update; mini-batch gradient accumulation is still future work.
 
 QUEEN also contains a separate trainable byte-level bigram baseline and explicit correction memory. The bigram model is a tiny next-byte statistical baseline, not a capable conversational AI. The Transformer is trainable from random initialization, but it has not yet been trained on a large, curated language corpus and must not be presented as a capable assistant.
 
@@ -23,9 +23,9 @@ Build with CMake and run:
 
 Then train or resume:
 
-    ./build/queen_transformer_train <corpus.txt> <weights.ckpt> [epochs] [learning_rate] [checkpoint_every_steps]
+    ./build/queen_transformer_train <corpus.txt> <weights.ckpt> [epochs] [learning_rate] [checkpoint_every_steps] [beta1] [beta2] [epsilon] [weight_decay]
 
-Defaults are 1 additional epoch, learning rate 0.01, and a checkpoint every 1000 update steps. Use checkpoint_every_steps=0 to disable interval saves; a checkpoint is still written before training and after each epoch. If the checkpoint path already exists, the trainer restores it and continues from its weights and recorded training-step count.
+Defaults are 1 additional epoch, learning rate 0.001, checkpoint interval 1000 steps, beta1=0.9, beta2=0.999, epsilon=1e-8, and weight_decay=0.01. Use checkpoint_every_steps=0 to disable interval saves; a checkpoint is still written before training and after each epoch. When a checkpoint exists, the trainer restores its model weights and AdamW moments. The learning rate may change between runs; beta1, beta2, epsilon, and weight_decay must match the saved optimizer configuration.
 
 The final 10% of the corpus is a contiguous validation holdout. The trainer reports token-weighted mean next-byte cross-entropy for the training and validation partitions. It does not silently mix validation bytes into training.
 
@@ -33,7 +33,7 @@ Use tools/prepare_corpus.py for smaller corpora when exact-line deduplication an
 
 ## Cloud training from GitHub
 
-The **QUEEN Cloud Trainer** workflow can build and run the C++ trainer on a GitHub-hosted runner directly from the Actions tab, including on a phone. It accepts a committed UTF-8 corpus path, epoch count, learning rate, checkpoint interval, and resume option. Successful runs publish a downloadable checkpoint artifact and the next run can restore the latest successful checkpoint.
+The **QUEEN Cloud Trainer** workflow can build and run the C++ trainer on a GitHub-hosted runner directly from the Actions tab, including on a phone. It accepts a committed UTF-8 corpus path, epoch count, learning rate, checkpoint interval, AdamW coefficients, weight decay, and resume option. Successful runs publish a downloadable checkpoint artifact and the next run can restore the latest successful checkpoint.
 
 See [docs/QUEEN_CLOUD_TRAINER.md](docs/QUEEN_CLOUD_TRAINER.md) for phone-friendly setup steps, artifact retention, and resume limitations. The workflow does not provide training data: a suitable corpus must be added to the repository, and its rights and provenance must be checked before training.
 
@@ -42,7 +42,7 @@ See [docs/QUEEN_CLOUD_TRAINER.md](docs/QUEEN_CLOUD_TRAINER.md) for phone-friendl
 - **QUEEN Core** — model lifecycle, configuration, and runtime orchestration.
 - **QUEEN Neural** — the original decoder-only Transformer architecture and inference.
 - **QUEEN Tokenizer** — a reversible UTF-8 byte tokenizer; a learned subword vocabulary remains future work.
-- **QUEEN Trainer** — full-model Transformer SGD training, loss evaluation, and checkpointing are implemented; AdamW, optimizer-state checkpointing, more sophisticated batching, and corpus-scale quality evaluations remain future work.
+- **QUEEN Trainer** — full-model Transformer SGD and AdamW training, loss evaluation, streaming corpus handling, and optimizer-state checkpointing are implemented; mini-batch accumulation, data shuffling, exact interrupted-run cursor restoration, and corpus-scale quality evaluations remain future work.
 - **QUEEN Memory** — conversation history and user-approved persistent facts, kept separate from learned weights.
 - **QUEEN Tools** — explicit tool interfaces for browser and application integrations.
 - **QUEEN Android** — a future mobile inference adapter for KRONIX.

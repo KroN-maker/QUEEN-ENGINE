@@ -6,7 +6,7 @@ namespace {
 constexpr std::array<std::uint8_t, 8> kCheckpointMagic{
     'Q', 'U', 'E', 'E', 'N', 'W', 'T', 0
 };
-constexpr std::uint32_t kCheckpointVersion = 1;
+constexpr std::uint32_t kCheckpointVersion = 2;
 constexpr std::uint64_t kMaximumCheckpointBytes = 1024ULL * 1024ULL * 1024ULL;
 constexpr std::uint64_t kCheckpointHeaderBytes = 56;
 constexpr std::uint64_t kCheckpointTrailerBytes = 8;
@@ -181,10 +181,30 @@ void Model::save(const std::filesystem::path& path) const {
     }
 
     const std::uint64_t parameter_count = expected_parameter_count(config_);
+    if (impl_->adamw_initialized &&
+        (impl_->adamw_step_count == 0U ||
+         impl_->adamw_first_moment.size() != parameter_count ||
+         impl_->adamw_second_moment.size() != parameter_count)) {
+        throw std::logic_error("QUEEN AdamW optimizer state is inconsistent");
+    }
+
+    std::uint64_t expected_size = checked_add(
+        kCheckpointHeaderBytes,
+        checked_multiply(parameter_count, sizeof(float)));
+    expected_size = checked_add(expected_size, sizeof(std::uint32_t));
+    if (impl_->adamw_initialized) {
+        expected_size = checked_add(expected_size, 8U + 4U * sizeof(float) + 8U);
+        expected_size = checked_add(
+            expected_size,
+            checked_multiply(parameter_count, 2U * sizeof(float)));
+    }
+    expected_size = checked_add(expected_size, kCheckpointTrailerBytes);
+    if (expected_size > kMaximumCheckpointBytes) {
+        throw std::runtime_error(
+            "QUEEN checkpoint including AdamW state exceeds the 1 GiB safety limit");
+    }
+
     std::vector<std::uint8_t> bytes;
-    const std::uint64_t expected_size =
-        kCheckpointHeaderBytes + parameter_count * sizeof(float) +
-        kCheckpointTrailerBytes;
     bytes.reserve(static_cast<std::size_t>(expected_size));
 
     bytes.insert(bytes.end(), kCheckpointMagic.begin(), kCheckpointMagic.end());
@@ -222,6 +242,18 @@ void Model::save(const std::filesystem::path& path) const {
         append_vector(bytes, feed_forward.up_bias);
         append_matrix(bytes, feed_forward.down_weights);
         append_vector(bytes, feed_forward.down_bias);
+    }
+
+    append_u32(bytes, impl_->adamw_initialized ? 1U : 0U);
+    if (impl_->adamw_initialized) {
+        append_u64(bytes, impl_->adamw_step_count);
+        append_float(bytes, impl_->adamw_config.beta1);
+        append_float(bytes, impl_->adamw_config.beta2);
+        append_float(bytes, impl_->adamw_config.epsilon);
+        append_float(bytes, impl_->adamw_config.weight_decay);
+        append_u64(bytes, parameter_count);
+        append_vector(bytes, impl_->adamw_first_moment);
+        append_vector(bytes, impl_->adamw_second_moment);
     }
 
     if (bytes.size() + kCheckpointTrailerBytes != expected_size) {
@@ -299,7 +331,8 @@ Model Model::load(const std::filesystem::path& path) {
     }
 
     CheckpointReader reader(bytes, bytes.size() - kCheckpointTrailerBytes, 8);
-    if (reader.read_u32() != kCheckpointVersion) {
+    const std::uint32_t checkpoint_version = reader.read_u32();
+    if (checkpoint_version != 1U && checkpoint_version != kCheckpointVersion) {
         throw std::runtime_error("QUEEN checkpoint version is not supported");
     }
 
@@ -317,9 +350,16 @@ Model Model::load(const std::filesystem::path& path) {
     if (saved_parameter_count != expected_count) {
         throw std::runtime_error("QUEEN checkpoint parameter count does not match its configuration");
     }
-    const std::uint64_t expected_size = kCheckpointHeaderBytes +
-        expected_count * sizeof(float) + kCheckpointTrailerBytes;
-    if (file_size != expected_size) {
+    const std::uint64_t model_payload_size = checked_add(
+        kCheckpointHeaderBytes,
+        checked_multiply(expected_count, sizeof(float)));
+    const std::uint64_t minimum_size = checked_add(
+        checked_add(model_payload_size,
+                    checkpoint_version >= 2U ? sizeof(std::uint32_t) : 0U),
+        kCheckpointTrailerBytes);
+    if (file_size < minimum_size ||
+        (checkpoint_version == 1U &&
+         file_size != checked_add(model_payload_size, kCheckpointTrailerBytes))) {
         throw std::runtime_error("QUEEN checkpoint length does not match its parameter layout");
     }
 
@@ -361,6 +401,51 @@ Model Model::load(const std::filesystem::path& path) {
         read_vector(reader, feed_forward.up_bias);
         read_matrix(reader, feed_forward.down_weights);
         read_vector(reader, feed_forward.down_bias);
+    }
+
+    if (checkpoint_version >= 2U) {
+        const std::uint32_t has_adamw_state = reader.read_u32();
+        if (has_adamw_state > 1U) {
+            throw std::runtime_error("QUEEN checkpoint contains an unknown optimizer type");
+        }
+        if (has_adamw_state == 1U) {
+            const std::uint64_t saved_adamw_steps = reader.read_u64();
+            AdamWConfig saved_adamw_config;
+            saved_adamw_config.beta1 = reader.read_float();
+            saved_adamw_config.beta2 = reader.read_float();
+            saved_adamw_config.epsilon = reader.read_float();
+            saved_adamw_config.weight_decay = reader.read_float();
+            const std::uint64_t saved_moment_count = reader.read_u64();
+
+            if (saved_adamw_steps == 0U ||
+                saved_adamw_steps > saved_training_steps) {
+                throw std::runtime_error("QUEEN checkpoint contains an invalid AdamW step count");
+            }
+            validate_adamw_config(saved_adamw_config);
+            if (saved_moment_count != expected_count) {
+                throw std::runtime_error("QUEEN checkpoint AdamW moment count does not match its model");
+            }
+            const std::uint64_t expected_moment_bytes =
+                checked_multiply(expected_count, 2U * sizeof(float));
+            if (reader.remaining() != expected_moment_bytes) {
+                throw std::runtime_error("QUEEN checkpoint AdamW payload length is invalid");
+            }
+
+            impl.adamw_first_moment.resize(
+                static_cast<std::size_t>(expected_count));
+            impl.adamw_second_moment.resize(
+                static_cast<std::size_t>(expected_count));
+            read_vector(reader, impl.adamw_first_moment);
+            read_vector(reader, impl.adamw_second_moment);
+            if (std::any_of(impl.adamw_second_moment.begin(),
+                            impl.adamw_second_moment.end(),
+                            [](float value) { return value < 0.0F; })) {
+                throw std::runtime_error("QUEEN checkpoint contains a negative AdamW variance");
+            }
+            impl.adamw_step_count = saved_adamw_steps;
+            impl.adamw_config = saved_adamw_config;
+            impl.adamw_initialized = true;
+        }
     }
 
     if (reader.remaining() != 0) {
