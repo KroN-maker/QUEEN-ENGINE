@@ -1,6 +1,12 @@
 name: QUEEN Tatoeba CC0 Corpus Preparation
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/queen-tatoeba-cc0.yml'
+      - 'tools/queen_tatoeba_cc0.py'
+      - 'tools/queen_knowledge_pipeline.py'
   workflow_dispatch:
     inputs:
       max_document_mib:
