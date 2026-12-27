@@ -16,12 +16,12 @@ on:
       train_corpus_path:
         description: "Prepared training file path"
         required: true
-        default: "prepared-data/build/queen-tatoeba-prepared/train.txt"
+        default: "build/queen-tatoeba-prepared/train.txt"
         type: string
       validation_corpus_path:
         description: "Prepared validation file path"
         required: true
-        default: "prepared-data/build/queen-tatoeba-prepared/validation.txt"
+        default: "build/queen-tatoeba-prepared/validation.txt"
         type: string
       publish_release:
         description: "Publish only after a completed training run"
@@ -96,21 +96,20 @@ jobs:
       - name: Checkout selected branch
         uses: actions/checkout@v6
 
-      - name: Download latest prepared Tatoeba CC0 artifact
+      - name: Prepare Tatoeba CC0 train and validation files
         if: ${{ inputs.use_tatoeba_cc0 }}
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          run_id="$(gh run list --workflow queen-tatoeba-cc0.yml --branch "$GITHUB_REF_NAME" --limit 20 --json databaseId,conclusion --jq '[.[] | select(.conclusion == "success")][0].databaseId // empty')"
-          if [ -z "$run_id" ]; then
-            echo "::error::No successful Tatoeba CC0 preparation run exists on this branch. Run QUEEN Tatoeba CC0 Corpus Preparation first."
-            exit 1
-          fi
-          mkdir -p prepared-data
-          gh run download "$run_id" --name queen-tatoeba-cc0-prepared --dir prepared-data --repo "$GITHUB_REPOSITORY"
-          test -s "${{ inputs.train_corpus_path }}"
-          test -s "${{ inputs.validation_corpus_path }}"
+          curl --fail --location --retry 5 --retry-all-errors \
+            https://downloads.tatoeba.org/exports/sentences_CC0.tar.bz2 \
+            --output tatoeba-cc0.tar.bz2
+          python3 tools/queen_tatoeba_cc0.py \
+            --archive tatoeba-cc0.tar.bz2 \
+            --output-dir build/queen-tatoeba-raw
+          python3 tools/queen_knowledge_pipeline.py \
+            --manifest build/queen-tatoeba-raw/sources.json \
+            --output-dir build/queen-tatoeba-prepared \
+            --max-document-mib 1 | tee queen-tatoeba-pipeline.log
 
       - name: Validate selected corpus files and UTF-8 data
         env:
