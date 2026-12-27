@@ -113,7 +113,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16), dp(10), dp(16), dp(10))
-            background = panel
+            setBackgroundColor(panel)
         }
         val menu = label("☰", 22f, primaryText, true).apply {
             gravity = Gravity.CENTER
