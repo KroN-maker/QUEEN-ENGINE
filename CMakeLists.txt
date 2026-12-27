@@ -95,6 +95,10 @@ if(QUEEN_BUILD_TESTS)
     target_link_libraries(queen_model_checkpoint_test PRIVATE queen_core)
     add_test(NAME queen_model_checkpoint_test COMMAND queen_model_checkpoint_test)
 
+    add_executable(queen_model_adamw_test tests/model_adamw_test.cpp)
+    target_link_libraries(queen_model_adamw_test PRIVATE queen_core)
+    add_test(NAME queen_model_adamw_test COMMAND queen_model_adamw_test)
+
     add_executable(queen_bigram_training_test tests/bigram_training_test.cpp)
     target_link_libraries(queen_bigram_training_test PRIVATE queen_core)
     add_test(NAME queen_bigram_training_test COMMAND queen_bigram_training_test)
@@ -110,12 +114,12 @@ if(QUEEN_BUILD_TESTS)
             COMMAND queen_transformer_train
                 ${CMAKE_CURRENT_SOURCE_DIR}/data/demo_transformer_corpus.txt
                 ${CMAKE_CURRENT_BINARY_DIR}/queen_transformer_demo.ckpt
-                1 0.01 2)
+                1 0.001 2)
         add_test(NAME queen_transformer_train_resume_demo
             COMMAND queen_transformer_train
                 ${CMAKE_CURRENT_SOURCE_DIR}/data/demo_transformer_corpus.txt
                 ${CMAKE_CURRENT_BINARY_DIR}/queen_transformer_demo.ckpt
-                1 0.01 2)
+                1 0.001 2)
         set_tests_properties(queen_transformer_train_resume_demo PROPERTIES
             DEPENDS queen_transformer_train_demo)
     endif()
