@@ -44,7 +44,7 @@ jobs:
 
       - name: Validate, deduplicate, and split by document
         env:
-          MAX_DOCUMENT_MIB: ${{ inputs.max_document_mib }}
+          MAX_DOCUMENT_MIB: ${{ inputs.max_document_mib || 1 }}
         run: |
           set -euo pipefail
           python3 tools/queen_knowledge_pipeline.py \
