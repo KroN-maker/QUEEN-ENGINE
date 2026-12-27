@@ -43,7 +43,7 @@ jobs:
           gradle-version: "8.9"
       - name: Install Android NDK and CMake
         run: sdkmanager "ndk;27.0.12077973" "cmake;3.22.1"
-      - name: Build KRONIX debug APK
+      - name: Build KRONIX debug APK (Kotlin fixes)
         run: gradle -p android assembleDebug --no-daemon
       - name: Upload KRONIX APK
         uses: actions/upload-artifact@v4
