@@ -249,6 +249,7 @@ int main(int argc, char** argv) {
                 "QUEEN byte-corpus trainer requires a 256-token byte vocabulary");
         }
 
+
         std::cout << std::fixed << std::setprecision(6)
                   << "QUEEN Transformer AdamW Trainer 2.0\n"
                   << "optimizer=AdamW\n"
