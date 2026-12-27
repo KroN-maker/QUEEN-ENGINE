@@ -323,7 +323,6 @@ Model Model::load(const std::filesystem::path& path) {
         throw std::runtime_error("QUEEN checkpoint length does not match its parameter layout");
     }
 
-    CheckpointReader trailer(bytes, bytes.size());
     // The checksum is the final uint64 in the file.
     CheckpointReader checksum_reader(bytes, bytes.size(),
                                      bytes.size() - kCheckpointTrailerBytes);
