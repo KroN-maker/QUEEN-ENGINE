@@ -11,6 +11,8 @@ add_library(queen_core
     src/neural/cross_entropy.cpp
     src/neural/tied_projection.cpp
     src/neural/rms_norm.cpp
+    src/neural/linear.cpp
+    src/neural/swiglu.cpp
     src/neural/model.cpp
     src/tokenizer/byte_tokenizer.cpp
 )
@@ -53,6 +55,14 @@ if(QUEEN_BUILD_TESTS)
     add_executable(queen_rms_norm_gradient_test tests/rms_norm_gradient_test.cpp)
     target_link_libraries(queen_rms_norm_gradient_test PRIVATE queen_core)
     add_test(NAME queen_rms_norm_gradient_test COMMAND queen_rms_norm_gradient_test)
+
+    add_executable(queen_linear_gradient_test tests/linear_gradient_test.cpp)
+    target_link_libraries(queen_linear_gradient_test PRIVATE queen_core)
+    add_test(NAME queen_linear_gradient_test COMMAND queen_linear_gradient_test)
+
+    add_executable(queen_swiglu_gradient_test tests/swiglu_gradient_test.cpp)
+    target_link_libraries(queen_swiglu_gradient_test PRIVATE queen_core)
+    add_test(NAME queen_swiglu_gradient_test COMMAND queen_swiglu_gradient_test)
 
     add_executable(queen_bigram_training_test tests/bigram_training_test.cpp)
     target_link_libraries(queen_bigram_training_test PRIVATE queen_core)
