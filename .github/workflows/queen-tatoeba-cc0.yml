@@ -1,0 +1,91 @@
+name: QUEEN Tatoeba CC0 Corpus Preparation
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_document_mib:
+        description: "Maximum paragraph size accepted by the corpus pipeline"
+        required: true
+        default: 1
+        type: number
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Fetch and prepare licensed English/Russian text
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Download official Tatoeba CC0 export
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 5 --retry-all-errors \
+            https://downloads.tatoeba.org/exports/sentences_CC0.tar.bz2 \
+            --output tatoeba-cc0.tar.bz2
+          test -s tatoeba-cc0.tar.bz2
+
+      - name: Extract English and Russian CC0 sentences
+        run: |
+          set -euo pipefail
+          python3 tools/queen_tatoeba_cc0.py \
+            --archive tatoeba-cc0.tar.bz2 \
+            --output-dir build/queen-tatoeba-raw
+
+      - name: Validate, deduplicate, and split by document
+        env:
+          MAX_DOCUMENT_MIB: ${{ inputs.max_document_mib }}
+        run: |
+          set -euo pipefail
+          python3 tools/queen_knowledge_pipeline.py \
+            --manifest build/queen-tatoeba-raw/sources.json \
+            --output-dir build/queen-tatoeba-prepared \
+            --max-document-mib "$MAX_DOCUMENT_MIB" | tee queen-tatoeba-pipeline.log
+
+      - name: Summarize preparation
+        if: always()
+        run: |
+          {
+            echo "## QUEEN Tatoeba CC0 preparation"
+            echo
+            if [ -f build/queen-tatoeba-raw/tatoeba-extraction-report.json ]; then
+              python3 - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("build/queen-tatoeba-raw/tatoeba-extraction-report.json").read_text(encoding="utf-8"))
+          for language, data in report["languages"].items():
+              print(f"- {language}: {data['unique_sentences']} unique sentences; {data['duplicates_removed']} duplicates removed")
+          if Path("build/queen-tatoeba-prepared/report.json").exists():
+              prepared = json.loads(Path("build/queen-tatoeba-prepared/report.json").read_text(encoding="utf-8"))
+              print(f"- Prepared training documents: {prepared['train_documents']}")
+              print(f"- Prepared validation documents: {prepared['validation_documents']}")
+              print(f"- Training bytes: {prepared['train_bytes']}")
+              print(f"- Validation bytes: {prepared['validation_bytes']}")
+              print(f"- Source fingerprint: {prepared['source_fingerprint_sha256']}")
+          PY
+            else
+              echo "Extraction did not produce a report; inspect the job log."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload raw sources, prepared partitions, and provenance
+        if: success()
+        uses: actions/upload-artifact@v6
+        with:
+          name: queen-tatoeba-cc0-prepared
+          path: |
+            build/queen-tatoeba-raw/english.txt
+            build/queen-tatoeba-raw/russian.txt
+            build/queen-tatoeba-raw/sources.json
+            build/queen-tatoeba-raw/tatoeba-extraction-report.json
+            build/queen-tatoeba-prepared/train.txt
+            build/queen-tatoeba-prepared/validation.txt
+            build/queen-tatoeba-prepared/report.json
+            build/queen-tatoeba-prepared/documents.jsonl
+            queen-tatoeba-pipeline.log
+          if-no-files-found: error
+          retention-days: 30
