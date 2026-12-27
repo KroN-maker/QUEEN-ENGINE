@@ -77,7 +77,7 @@ jobs:
                   chunk = stream.read(1024 * 1024)
                   if not chunk:
                       break
-                  if b"\\x00" in chunk:
+                  if b"\x00" in chunk:
                       raise SystemExit("Corpus contains NUL bytes; use plain UTF-8 text")
                   decoder.decode(chunk)
               decoder.decode(b"", final=True)
