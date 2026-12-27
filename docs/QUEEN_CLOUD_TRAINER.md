@@ -22,7 +22,7 @@ Only upload material you have the right to use for model training. Check its pro
 2. Open the **Actions** tab.
 3. Select **QUEEN Cloud Trainer**.
 4. Tap **Run workflow** and select the branch containing your corpus (normally **main**).
-5. Leave **Use Tatoeba CC0** enabled to download the latest prepared English/Russian train and validation artifact. First run **QUEEN Tatoeba CC0 Corpus Preparation** successfully on the same branch. Alternatively, disable it and enter a single corpus path such as **data/training_corpus.txt**.
+5. Leave **Use Tatoeba CC0** enabled (the default). The training workflow downloads the official CC0 export, extracts English and Russian, prepares independent train/validation partitions, and starts training in the same run. Alternatively, disable it and enter a single corpus path such as **data/training_corpus.txt**.
 6. Choose the number of additional epochs, learning rate, AdamW settings, mini-batch size (1–128 windows per update), and max_updates_per_run. Set max_updates_per_run to 0 for an unrestricted run, or a positive number to end cleanly after that many batch updates and create a resumable checkpoint. Keep beta1, beta2, epsilon, and weight_decay unchanged when continuing from an existing checkpoint.
 7. Leave **Resume** enabled to continue from the newest available QUEEN Cloud Trainer checkpoint artifact on the same branch, or disable it to start from random weights. Keep beta1, beta2, epsilon, and weight_decay unchanged when resuming; the learning rate may be adjusted.
 8. Start the workflow and open its run to follow the build and training logs.
@@ -46,7 +46,7 @@ The v3 checkpoint stores a combined corpus fingerprint, training partition byte 
 
 At the end of each epoch the log reports token-weighted **train_loss** and **validation_loss**. A lower training loss by itself does not prove that QUEEN understands language or can hold a conversation. Validation loss should be tracked across runs, and the model still needs independent held-out evaluations and carefully curated instruction data.
 
-This workflow uses a GitHub-hosted CPU runner, not your Redmi phone. The job has a six-hour timeout. Large corpora and long training runs can consume substantial GitHub Actions time and storage.
+The training workflow prepares the Tatoeba corpus on the same GitHub-hosted runner before training; you do not need to launch the separate preparation workflow first. This workflow uses a GitHub-hosted CPU runner, not your Redmi phone. The job has a six-hour timeout. Large corpora and long training runs can consume substantial GitHub Actions time and storage.
 
 ## 5. Current training limitations
 
