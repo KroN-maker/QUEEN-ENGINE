@@ -37,6 +37,11 @@ struct PartitionResult {
     bool completed = false;
 };
 
+struct StepOutcome {
+    float loss = 0.0F;
+    bool continue_training = true;
+};
+
 std::uint64_t parse_unsigned(const char* text, const char* name) {
     const std::string value(text);
     if (value.empty() || value.front() == '-') {
@@ -145,17 +150,18 @@ PartitionResult process_partition(const std::filesystem::path& corpus_path,
 
     const auto flush_batch = [&]() {
         if (batch.empty()) return true;
-        const float loss = step(batch, batch_next_offset);
-        if (!std::isfinite(loss)) {
+        const StepOutcome outcome = step(batch, batch_next_offset);
+        if (!std::isfinite(outcome.loss)) {
             throw std::runtime_error("QUEEN encountered a non-finite batch loss");
         }
         result.metrics.weighted_loss +=
-            static_cast<double>(loss) * static_cast<double>(pending_tokens);
+            static_cast<double>(outcome.loss) * static_cast<double>(pending_tokens);
         result.metrics.token_count += pending_tokens;
         ++result.metrics.step_count;
         batch.clear();
         pending_tokens = 0U;
-        return true;
+        if (!outcome.continue_training) stop_requested = true;
+        return outcome.continue_training;
     };
 
     while (offset < end) {
@@ -421,8 +427,11 @@ int main(int argc, char** argv) {
                         std::cout << "checkpoint_saved_at_step="
                                   << result.training_step << '\n';
                     }
-                    return max_updates_per_run == 0U ||
-                           updates_this_run < max_updates_per_run;
+                    return StepOutcome{
+                        result.loss,
+                        max_updates_per_run == 0U ||
+                            updates_this_run < max_updates_per_run
+                    };
                 });
 
             if (!training.completed) {
@@ -444,8 +453,8 @@ int main(int argc, char** argv) {
                 config.context_length, 1U,
                 [&](const std::vector<queen::neural::TrainingExample>& batch,
                     std::uint64_t) {
-                    return model->evaluate_loss(
-                        batch.front().token_ids, batch.front().targets);
+                    return StepOutcome{model->evaluate_loss(
+                        batch.front().token_ids, batch.front().targets), true};
                 });
 
             std::cout << "epoch=" << (epoch_index + 1U);
