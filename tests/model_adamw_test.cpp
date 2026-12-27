@@ -139,6 +139,5 @@ int main() {
 
     std::filesystem::remove(checkpoint_path, ignored);
     std::filesystem::remove(legacy_path, ignored);
-    std::filesystem::remove(mismatch_path, ignored);
     return 0;
 }
