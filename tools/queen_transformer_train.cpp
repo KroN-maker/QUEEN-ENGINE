@@ -195,11 +195,11 @@ int main(int argc, char** argv) {
         if (std::filesystem::exists(checkpoint_path)) {
             model = std::make_unique<queen::neural::Model>(
                 queen::neural::Model::load(checkpoint_path));
-            std::cout << "resume= true\n";
+            std::cout << "resume=true\n";
         } else {
             model = std::make_unique<queen::neural::Model>(
                 queen::neural::ModelConfig{});
-            std::cout << "resume= false\n";
+            std::cout << "resume=false\n";
         }
 
         const auto& config = model->config();
