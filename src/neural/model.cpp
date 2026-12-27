@@ -374,6 +374,7 @@ struct Model::Impl {
     std::uint64_t adamw_step_count = 0;
     AdamWConfig adamw_config;
     bool adamw_initialized = false;
+    TrainingProgress training_progress;
 
     explicit Impl(const ModelConfig& config) {
         std::mt19937_64 rng(config.initialization_seed);
@@ -781,6 +782,31 @@ ModelTrainingResult Model::train_batch_impl(
         gradient_norm,
         impl_->training_step_count
     };
+}
+
+const TrainingProgress& Model::training_progress() const noexcept {
+    static const TrainingProgress empty_progress{};
+    return impl_ ? impl_->training_progress : empty_progress;
+}
+
+void Model::set_training_progress(const TrainingProgress& progress) {
+    if (!impl_) {
+        throw std::logic_error("QUEEN cannot update progress on a moved-from model");
+    }
+    if (progress.initialized) {
+        if (progress.corpus_bytes < 20U ||
+            progress.training_bytes < 2U ||
+            progress.training_bytes >= progress.corpus_bytes ||
+            progress.context_length != config_.context_length ||
+            progress.mini_batch_size == 0U ||
+            progress.mini_batch_size > 128U ||
+            progress.next_offset > progress.training_bytes ||
+            (progress.next_offset != progress.training_bytes &&
+             progress.next_offset % progress.context_length != 0U)) {
+            throw std::invalid_argument("QUEEN trainer progress contains invalid corpus bounds or cursor data");
+        }
+    }
+    impl_->training_progress = progress;
 }
 
 std::uint64_t Model::training_steps() const noexcept {
