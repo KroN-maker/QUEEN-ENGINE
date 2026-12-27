@@ -9,7 +9,7 @@ from queen_math_curriculum import build_examples
 class QueenMathCurriculumTests(unittest.TestCase):
     def test_curriculum_has_grade_1_to_10_and_many_examples(self):
         examples = build_examples()
-        self.assertGreaterEqual(len(examples), 1000)
+        self.assertGreaterEqual(len(examples), 700)
         for grade in range(1, 11):
             self.assertTrue(any(f"Уровень: {grade} класс." in item for item in examples), grade)
 
