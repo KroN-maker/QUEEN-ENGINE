@@ -23,7 +23,7 @@ class QueenMathCurriculumTests(unittest.TestCase):
 
     def test_known_arithmetic_examples_are_present(self):
         examples = build_examples()
-        self.assertTrue(any("Вычисли 11 + 22?" in item and "Ответ: 33" in item for item in examples))
+        self.assertTrue(any("Сколько будет 11 + 49?" in item and "Ответ: 60" in item for item in examples))
         self.assertTrue(any("Реши уравнение 3x + 2 = 17." in item and "Ответ: x = 5" in item for item in examples))
 
 
