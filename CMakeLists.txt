@@ -88,6 +88,10 @@ if(QUEEN_BUILD_TESTS)
     target_link_libraries(queen_model_training_test PRIVATE queen_core)
     add_test(NAME queen_model_training_test COMMAND queen_model_training_test)
 
+    add_executable(queen_model_checkpoint_test tests/model_checkpoint_test.cpp)
+    target_link_libraries(queen_model_checkpoint_test PRIVATE queen_core)
+    add_test(NAME queen_model_checkpoint_test COMMAND queen_model_checkpoint_test)
+
     add_executable(queen_bigram_training_test tests/bigram_training_test.cpp)
     target_link_libraries(queen_bigram_training_test PRIVATE queen_core)
     add_test(NAME queen_bigram_training_test COMMAND queen_bigram_training_test)

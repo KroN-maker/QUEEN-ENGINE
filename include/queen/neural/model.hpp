@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <vector>
 
@@ -51,6 +52,15 @@ public:
         const std::vector<std::uint32_t>& token_ids,
         const std::vector<std::uint32_t>& targets,
         float learning_rate);
+
+    // Saves model configuration, every trainable Transformer parameter, and
+    // the completed training-step count in a versioned binary checkpoint.
+    // Writes to a temporary file before installing the completed checkpoint.
+    void save(const std::filesystem::path& path) const;
+
+    // Loads a complete checkpoint. Invalid versions, shapes, non-finite
+    // values, truncated files, trailing bytes, and checksum mismatches fail.
+    [[nodiscard]] static Model load(const std::filesystem::path& path);
 
     [[nodiscard]] std::uint64_t training_steps() const noexcept;
 

@@ -88,9 +88,8 @@ differences. It also checks that future-token probabilities are exactly zero,
 that changing a future token cannot alter earlier outputs, and that a future
 position receives no gradient when its own output is excluded from the loss.
 
-This is a standalone, fully differentiable attention residual block. It is not
-yet wired into `Model::forward`'s execution tape and does not update the
-model's Transformer parameters.
+The attention block has its own exhaustive gradient test and is now reused by
+the composed Transformer layer in `Model::forward` and `Model::train_step`.
 
 ## Completed: composed Transformer layer backward
 
@@ -136,11 +135,10 @@ IDs, mismatched targets, and non-finite gradients are rejected.
 repeated next-token sequence, verifies nonzero finite gradients and parameter
 changes, and confirms that the full-model loss decreases after 100 updates.
 
-This is the first end-to-end training path for the Transformer itself. It is
-still a research baseline: plain SGD, a tiny test corpus, no checkpoint format
-for Transformer weights yet, and no claim of useful conversational quality.
-Training on a large, curated corpus and measuring held-out perplexity remain
-necessary.
+This is the end-to-end training path for the Transformer itself. It remains a
+research baseline: plain SGD, tiny test data, and no claim of useful
+conversational quality. Training on a large, curated corpus and measuring
+held-out perplexity remain necessary.
 
 ## Integration status
 
@@ -148,9 +146,32 @@ The composed Transformer layer is now used by `Model::forward`, and
 `Model::train_step` backpropagates through all layers and updates model
 parameters, including tied token embeddings and positional embeddings.
 
+## Completed: Transformer checkpoint save/load
+
+Model::save(path) writes the model configuration, training-step counter, and
+every trainable float parameter: token and positional embeddings, final
+RMSNorm scale, and all attention and SwiGLU feed-forward weights and biases in
+every layer. The tied output projection is represented by the same token
+embedding matrix; it is saved once, not duplicated.
+
+The binary format is versioned, little-endian, and stores IEEE-754 float32
+values. A 64-bit FNV-1a checksum detects accidental file corruption. Saving
+writes a temporary file in the destination directory and then renames it into
+place. Loading validates the magic and format version, dimensions, expected
+parameter count, exact file length, checksum, finite values, and absence of
+extra payload bytes before returning a model. Files above the 1 GiB safety
+limit are rejected. The checksum is for corruption detection, not security or
+authentication.
+
+queen_model_checkpoint_test verifies that a trained model's configuration,
+step count, loss, and logits survive a save/load round trip exactly. It then
+checks that the reloaded model produces the same next training update as the
+original and that corrupted and truncated files are rejected. The current SGD
+optimizer has no hidden optimizer state; when QUEEN adopts AdamW, its moment
+state will also need to be checkpointed for exact training resumption.
+
 ## Still not implemented
 
-- A persistent checkpoint format for saving and restoring all Transformer weights.
 - More advanced optimizers (for example AdamW), learning-rate schedules, and
   gradient accumulation for larger batches.
 - A production corpus pipeline, held-out perplexity evaluation, and quality tests.
@@ -161,7 +182,7 @@ model and does not train this Transformer.
 
 ## Next engineering steps
 
-1. Add Transformer checkpoint save/load and verify exact prediction recovery.
-2. Add AdamW, learning-rate scheduling, and mini-batch/gradient accumulation.
+1. Add AdamW, learning-rate scheduling, and mini-batch/gradient accumulation.
+2. Build the Transformer corpus trainer around the versioned checkpoint API.
 3. Prepare licensed, deduplicated training and validation corpora and measure
    held-out loss/perplexity.
