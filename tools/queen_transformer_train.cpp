@@ -12,6 +12,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -289,6 +290,7 @@ int main(int argc, char** argv) {
                   << std::fixed << '\n'
                   << "weight_decay=" << optimizer_config.weight_decay << '\n'
                   << "optimizer_steps=" << model->optimizer_steps() << '\n'
+                  << "mini_batch_size=" << mini_batch_size << '\n'
                   << "mini_batch_size=" << mini_batch_size << '\n'
                   << "corpus_bytes=" << file_size << '\n'
                   << "training_bytes=" << training_end << '\n'
