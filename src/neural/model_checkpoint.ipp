@@ -38,15 +38,13 @@ void append_vector(std::vector<std::uint8_t>& output,
     for (float value : values) append_float(output, value);
 }
 
-void append_matrix(std::vector<std::uint8_t>& output,
-                   const Matrix& values) {
+void append_matrix(std::vector<std::uint8_t>& output, const Matrix& values) {
     for (const auto& row : values) append_vector(output, row);
 }
 
 std::uint64_t checkpoint_checksum(const std::vector<std::uint8_t>& bytes,
                                   std::size_t count) {
-    // FNV-1a 64-bit detects accidental corruption; it is not a cryptographic
-    // authenticity mechanism.
+    // FNV-1a 64-bit detects accidental corruption; it is not cryptographic.
     std::uint64_t hash = 14695981039346656037ULL;
     for (std::size_t index = 0; index < count; ++index) {
         hash ^= bytes[index];
@@ -92,6 +90,7 @@ std::uint64_t expected_parameter_count(const ModelConfig& config) {
 
     const std::uint64_t embeddings = checked_multiply(vocabulary, width);
     const std::uint64_t positions = checked_multiply(context, width);
+    // Per layer: 16 width-by-width-equivalent weight blocks and 15 vectors.
     const std::uint64_t per_layer = checked_add(
         checked_multiply(16, width_squared),
         checked_multiply(15, width));
@@ -113,8 +112,13 @@ std::uint64_t expected_parameter_count(const ModelConfig& config) {
 class CheckpointReader final {
 public:
     CheckpointReader(const std::vector<std::uint8_t>& bytes,
-                     std::size_t limit)
-        : bytes_(bytes), limit_(limit) {}
+                     std::size_t limit,
+                     std::size_t position = 0)
+        : bytes_(bytes), limit_(limit), position_(position) {
+        if (position_ > limit_) {
+            throw std::runtime_error("QUEEN checkpoint reader starts outside the file");
+        }
+    }
 
     std::uint32_t read_u32() {
         require(4);
@@ -155,7 +159,7 @@ private:
 
     const std::vector<std::uint8_t>& bytes_;
     std::size_t limit_;
-    std::size_t position_ = 0;
+    std::size_t position_;
 };
 
 void read_vector(CheckpointReader& reader, std::vector<float>& values) {
@@ -246,9 +250,9 @@ void Model::save(const std::filesystem::path& path) const {
             throw std::runtime_error("QUEEN failed while closing checkpoint data");
         }
 
-        // The temporary file is in the destination directory so rename stays
-        // on the same filesystem. On POSIX/Android this replaces an old file
-        // atomically; on failure the previous checkpoint is left untouched.
+        // The temporary file is in the destination directory to keep rename
+        // on the same filesystem. POSIX and Android replace the destination
+        // atomically; failures leave the previous checkpoint untouched.
         std::error_code rename_error;
         std::filesystem::rename(temporary_path, path, rename_error);
         if (rename_error) {
@@ -294,50 +298,20 @@ Model Model::load(const std::filesystem::path& path) {
         throw std::runtime_error("QUEEN checkpoint magic value is invalid");
     }
 
-    CheckpointReader header(bytes, bytes.size() - kCheckpointTrailerBytes);
-    for (std::size_t index = 0; index < kCheckpointMagic.size(); ++index) {
-        (void)header.read_u32; // Keep parsing below aligned to the fixed header.
-    }
-    // The magic was checked above; the remaining header begins at byte eight.
-    CheckpointReader reader(bytes, bytes.size() - kCheckpointTrailerBytes);
-    for (std::size_t index = 0; index < 8; ++index) {
-        // Consume one byte at a time through the same bounded representation.
-        // A dedicated byte read avoids host-endian assumptions.
-        (void)index;
-    }
-    const std::uint32_t version = static_cast<std::uint32_t>(bytes[8]) |
-        (static_cast<std::uint32_t>(bytes[9]) << 8U) |
-        (static_cast<std::uint32_t>(bytes[10]) << 16U) |
-        (static_cast<std::uint32_t>(bytes[11]) << 24U);
-    if (version != kCheckpointVersion) {
+    CheckpointReader reader(bytes, bytes.size() - kCheckpointTrailerBytes, 8);
+    if (reader.read_u32() != kCheckpointVersion) {
         throw std::runtime_error("QUEEN checkpoint version is not supported");
     }
 
-    // Decode the remaining fixed-width header explicitly in little-endian order.
-    auto read_u32_at = [&bytes](std::size_t offset) {
-        return static_cast<std::uint32_t>(bytes[offset]) |
-            (static_cast<std::uint32_t>(bytes[offset + 1U]) << 8U) |
-            (static_cast<std::uint32_t>(bytes[offset + 2U]) << 16U) |
-            (static_cast<std::uint32_t>(bytes[offset + 3U]) << 24U);
-    };
-    auto read_u64_at = [&bytes](std::size_t offset) {
-        std::uint64_t value = 0;
-        for (unsigned shift = 0; shift < 64; shift += 8) {
-            value |= static_cast<std::uint64_t>(bytes[offset + shift / 8U])
-                     << shift;
-        }
-        return value;
-    };
-
     ModelConfig config;
-    config.vocabulary_size = read_u32_at(12);
-    config.context_length = read_u32_at(16);
-    config.embedding_dim = read_u32_at(20);
-    config.layer_count = read_u32_at(24);
-    config.attention_head_count = read_u32_at(28);
-    config.initialization_seed = read_u64_at(32);
-    const std::uint64_t saved_training_steps = read_u64_at(40);
-    const std::uint64_t saved_parameter_count = read_u64_at(48);
+    config.vocabulary_size = reader.read_u32();
+    config.context_length = reader.read_u32();
+    config.embedding_dim = reader.read_u32();
+    config.layer_count = reader.read_u32();
+    config.attention_head_count = reader.read_u32();
+    config.initialization_seed = reader.read_u64();
+    const std::uint64_t saved_training_steps = reader.read_u64();
+    const std::uint64_t saved_parameter_count = reader.read_u64();
 
     const std::uint64_t expected_count = expected_parameter_count(config);
     if (saved_parameter_count != expected_count) {
@@ -349,70 +323,48 @@ Model Model::load(const std::filesystem::path& path) {
         throw std::runtime_error("QUEEN checkpoint length does not match its parameter layout");
     }
 
-    std::uint64_t stored_checksum = 0;
-    for (unsigned shift = 0; shift < 64; shift += 8) {
-        stored_checksum |= static_cast<std::uint64_t>(
-            bytes[bytes.size() - kCheckpointTrailerBytes + shift / 8U]) << shift;
-    }
+    CheckpointReader trailer(bytes, bytes.size());
+    // The checksum is the final uint64 in the file.
+    CheckpointReader checksum_reader(bytes, bytes.size(),
+                                     bytes.size() - kCheckpointTrailerBytes);
+    const std::uint64_t stored_checksum = checksum_reader.read_u64();
     if (stored_checksum != checkpoint_checksum(bytes, bytes.size() -
                                                kCheckpointTrailerBytes)) {
         throw std::runtime_error("QUEEN checkpoint checksum mismatch; file may be corrupted");
     }
 
-    // Construct a private candidate only after all untrusted header fields,
-    // dimensions, file length, and checksum have been validated.
+    // Only construct the model after validating the complete header, dimensions,
+    // declared parameter count, exact file length, and checksum.
     Model model(config);
     auto& impl = *model.impl_;
-    CheckpointReader parameters(bytes, bytes.size() - kCheckpointTrailerBytes);
-    // Parameter payload starts immediately after the 56-byte fixed header.
-    // Use direct little-endian float reads from the payload with a bounded reader.
-    std::size_t offset = static_cast<std::size_t>(kCheckpointHeaderBytes);
-    auto read_float_at = [&bytes, &offset]() {
-        const std::uint32_t bits = static_cast<std::uint32_t>(bytes[offset]) |
-            (static_cast<std::uint32_t>(bytes[offset + 1U]) << 8U) |
-            (static_cast<std::uint32_t>(bytes[offset + 2U]) << 16U) |
-            (static_cast<std::uint32_t>(bytes[offset + 3U]) << 24U);
-        offset += 4U;
-        const float value = std::bit_cast<float>(bits);
-        if (!std::isfinite(value)) {
-            throw std::runtime_error("QUEEN checkpoint contains a non-finite parameter");
-        }
-        return value;
-    };
-    auto load_vector = [&read_float_at](std::vector<float>& values) {
-        for (float& value : values) value = read_float_at();
-    };
-    auto load_matrix = [&load_vector](Matrix& values) {
-        for (auto& row : values) load_vector(row);
-    };
 
-    load_matrix(impl.token_embeddings);
-    load_matrix(impl.position_embeddings);
-    load_vector(impl.final_norm);
+    read_matrix(reader, impl.token_embeddings);
+    read_matrix(reader, impl.position_embeddings);
+    read_vector(reader, impl.final_norm);
 
     for (auto& layer : impl.layers) {
         auto& attention = layer.attention;
-        load_vector(attention.norm_scale);
-        load_matrix(attention.query_weights);
-        load_vector(attention.query_bias);
-        load_matrix(attention.key_weights);
-        load_vector(attention.key_bias);
-        load_matrix(attention.value_weights);
-        load_vector(attention.value_bias);
-        load_matrix(attention.output_weights);
-        load_vector(attention.output_bias);
+        read_vector(reader, attention.norm_scale);
+        read_matrix(reader, attention.query_weights);
+        read_vector(reader, attention.query_bias);
+        read_matrix(reader, attention.key_weights);
+        read_vector(reader, attention.key_bias);
+        read_matrix(reader, attention.value_weights);
+        read_vector(reader, attention.value_bias);
+        read_matrix(reader, attention.output_weights);
+        read_vector(reader, attention.output_bias);
 
         auto& feed_forward = layer.feed_forward;
-        load_vector(feed_forward.norm_scale);
-        load_matrix(feed_forward.gate_weights);
-        load_vector(feed_forward.gate_bias);
-        load_matrix(feed_forward.up_weights);
-        load_vector(feed_forward.up_bias);
-        load_matrix(feed_forward.down_weights);
-        load_vector(feed_forward.down_bias);
+        read_vector(reader, feed_forward.norm_scale);
+        read_matrix(reader, feed_forward.gate_weights);
+        read_vector(reader, feed_forward.gate_bias);
+        read_matrix(reader, feed_forward.up_weights);
+        read_vector(reader, feed_forward.up_bias);
+        read_matrix(reader, feed_forward.down_weights);
+        read_vector(reader, feed_forward.down_bias);
     }
 
-    if (offset != bytes.size() - kCheckpointTrailerBytes) {
+    if (reader.remaining() != 0) {
         throw std::runtime_error("QUEEN checkpoint parameter payload has an unexpected length");
     }
     impl.training_step_count = saved_training_steps;
