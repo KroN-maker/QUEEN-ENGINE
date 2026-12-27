@@ -1,5 +1,7 @@
 #include "queen/neural/transformer_layer_block.hpp"
 
+#include <utility>
+
 namespace queen::neural {
 
 TransformerLayerBlockForwardResult transformer_layer_block_forward(
