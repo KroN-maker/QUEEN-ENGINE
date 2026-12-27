@@ -1,0 +1,42 @@
+name: QUEEN Saved Model Exam
+
+on:
+  push:
+    paths:
+      - "tools/queen_model_exam.cpp"
+      - "CMakeLists.txt"
+      - ".github/workflows/queen-model-exam.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  examine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - name: Restore the saved training checkpoint
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 52122781610 --name queen-checkpoint --dir saved-model --repo "$GITHUB_REPOSITORY"
+          test -s saved-model/queen_transformer.ckpt
+      - name: Configure and build the model exam
+        run: |
+          cmake -S . -B build -DQUEEN_BUILD_TESTS=OFF -DQUEEN_BUILD_TOOLS=ON
+          cmake --build build --target queen_model_exam --parallel 2
+      - name: Run all five checks on the saved checkpoint
+        run: |
+          set -o pipefail
+          ./build/queen_model_exam saved-model/queen_transformer.ckpt | tee queen-exam.txt
+      - name: Upload exam report
+        if: always() && hashFiles('queen-exam.txt') != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: queen-model-exam-report
+          path: queen-exam.txt
+          retention-days: 30
