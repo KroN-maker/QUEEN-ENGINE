@@ -26,6 +26,7 @@
 - [x] Full Transformer backpropagation through embeddings, RMSNorm, attention, SwiGLU, and residual paths.
 - [x] End-to-end Transformer SGD update with gradient clipping and a loss-decrease test.
 - [x] Streaming Transformer corpus trainer with epoch loop, holdout validation, interval checkpoints, and resume-from-weights.
+- [x] Manually triggered GitHub Actions Cloud Trainer with corpus validation, checkpoint artifacts, and automatic restore from the latest successful run.
 - [ ] Mini-batch accumulation and AdamW (including optimizer-state checkpointing).
 - [ ] Save/restore exact corpus cursor and epoch state across interrupted runs.
 - [ ] Train and publish validation loss/perplexity curves on a documented corpus.
