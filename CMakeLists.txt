@@ -42,6 +42,9 @@ if(QUEEN_BUILD_TESTS)
                 ${CMAKE_CURRENT_SOURCE_DIR}/data/demo_corpus.txt
                 ${CMAKE_CURRENT_BINARY_DIR}/queen_clean_demo.txt
                 ${CMAKE_CURRENT_BINARY_DIR}/queen_clean_demo.manifest.json)
+        add_test(NAME queen_knowledge_pipeline_tests
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_queen_knowledge_pipeline.py)
     endif()
     add_executable(queen_smoke_test tests/smoke_test.cpp)
     target_link_libraries(queen_smoke_test PRIVATE queen_core)

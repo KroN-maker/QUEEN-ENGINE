@@ -26,13 +26,16 @@
 - [x] Full Transformer backpropagation through embeddings, RMSNorm, attention, SwiGLU, and residual paths.
 - [x] End-to-end Transformer SGD update with gradient clipping and a loss-decrease test.
 - [x] Streaming Transformer corpus trainer with epoch loop, holdout validation, interval checkpoints, and resume-from-weights.
-- [x] Manually triggered GitHub Actions Cloud Trainer with corpus validation, checkpoint artifacts, and automatic restore from the latest successful run.
+- [x] Manually triggered GitHub Actions Cloud Trainer with corpus validation, checkpoint artifacts, and automatic checkpoint restore.
 - [x] Clipped AdamW updates with bias correction, decoupled weight decay, and model-wide gradient clipping.
-- [x] Versioned checkpoint v2 saves/restores AdamW moments and configuration while retaining v1 model-checkpoint compatibility.
+- [x] Versioned checkpoint v2 saves/restores AdamW moments and configuration while retaining v1 compatibility.
 - [x] Token-weighted mini-batch gradient accumulation with one clipped AdamW update per batch and no discarded partial batch.
-
-- [ ] Save/restore exact corpus cursor and epoch state across interrupted runs.
-- [ ] Train and publish validation loss/perplexity curves on a documented corpus.
+- [x] Checkpoint v3 saves/restores the exact corpus fingerprint, epoch, and next byte cursor atomically with model and optimizer state.
+- [x] Cloud Trainer can pause after a bounded number of updates and resume from a cleanly saved cursor.
+- [x] Knowledge Pipeline 5.0: explicit source/license manifest, streaming UTF-8 validation, Unicode NFC, exact document deduplication, deterministic document-level split, provenance index, hashes, and CI tests.
+- [x] Phone-friendly GitHub Actions workflow to prepare and download the separate train/validation data artifacts.
+- [ ] Integrate external document-level train and validation files into the C++ trainer and its exact-resume checkpoint.
+- [ ] Train and publish validation loss/perplexity curves on a documented, rights-reviewed corpus.
 
 ## Milestone 4 — useful assistant behavior
 - [ ] Curated instruction examples with rights/provenance checks.
@@ -46,4 +49,4 @@
 - [ ] Benchmark RAM, storage, latency, and thermal behavior on target phones.
 - [ ] Replace the temporary KRONIX inference adapter only after parity tests.
 
-**Reality check:** QUEEN now has a trainable Transformer, model checkpoints, and a streaming corpus-training executable. It remains an untrained research baseline until a suitable corpus is supplied, training is completed, and held-out language-quality evaluations demonstrate useful behavior. The byte-level bigram baseline is separate and is not conversational.
+**Reality check:** QUEEN has an original trainable Transformer, optimizer/checkpoint machinery, an exact-resume trainer, and a reproducible corpus-preparation pipeline. It remains an untrained research baseline until a suitable corpus is supplied, the prepared partitions are connected to the trainer, training is completed, and held-out language-quality evaluations demonstrate useful behavior. The byte-level bigram baseline is separate and is not conversational.

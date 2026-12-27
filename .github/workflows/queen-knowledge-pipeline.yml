@@ -1,0 +1,100 @@
+name: QUEEN Knowledge Pipeline
+
+on:
+  workflow_dispatch:
+    inputs:
+      manifest_path:
+        description: "Path to the JSON source/license manifest committed in this branch"
+        required: true
+        default: "data/queen_sources.json"
+        type: string
+      max_document_mib:
+        description: "Maximum size of one document held in memory (1-128 MiB)"
+        required: true
+        default: 8
+        type: number
+
+permissions:
+  contents: read
+
+jobs:
+  prepare-corpus:
+    name: Validate, deduplicate, and split QUEEN knowledge sources
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout selected branch
+        uses: actions/checkout@v6
+
+      - name: Validate manifest path
+        env:
+          MANIFEST_PATH: ${{ inputs.manifest_path }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          raw = os.environ["MANIFEST_PATH"]
+          relative = Path(raw)
+          if not raw or relative.is_absolute() or ".." in relative.parts:
+              raise SystemExit("manifest_path must be relative to the repository and must not contain '..'")
+          root = Path.cwd().resolve()
+          manifest = (root / relative).resolve(strict=True)
+          if not manifest.is_relative_to(root) or not manifest.is_file():
+              raise SystemExit("manifest_path must identify a regular file inside the repository")
+          print(f"Using source manifest: {manifest.relative_to(root)}")
+          PY
+
+      - name: Prepare deterministic train and validation partitions
+        env:
+          MANIFEST_PATH: ${{ inputs.manifest_path }}
+          MAX_DOCUMENT_MIB: ${{ inputs.max_document_mib }}
+        run: |
+          set -euo pipefail
+          python3 tools/queen_knowledge_pipeline.py \
+            --manifest "$MANIFEST_PATH" \
+            --output-dir build/queen-prepared-corpus \
+            --max-document-mib "$MAX_DOCUMENT_MIB" | tee knowledge-pipeline.log
+
+      - name: Write preparation summary
+        if: always()
+        run: |
+          {
+            echo "## QUEEN Knowledge Pipeline"
+            echo
+            if [ -f build/queen-prepared-corpus/report.json ]; then
+              python3 - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("build/queen-prepared-corpus/report.json").read_text(encoding="utf-8"))
+          for key, label in [
+              ("source_count", "Sources"),
+              ("unique_documents", "Unique documents"),
+              ("duplicate_documents_removed", "Exact duplicates removed"),
+              ("train_documents", "Training documents"),
+              ("validation_documents", "Validation documents"),
+              ("train_bytes", "Training bytes"),
+              ("validation_bytes", "Validation bytes"),
+              ("train_sha256", "Training SHA-256"),
+              ("validation_sha256", "Validation SHA-256"),
+          ]:
+              print(f"- {label}: {report[key]}")
+          PY
+            else
+              echo "Preparation did not produce a report. Check the workflow log."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload prepared corpus and provenance
+        if: success()
+        uses: actions/upload-artifact@v6
+        with:
+          name: queen-prepared-corpus
+          path: |
+            build/queen-prepared-corpus/train.txt
+            build/queen-prepared-corpus/validation.txt
+            build/queen-prepared-corpus/report.json
+            build/queen-prepared-corpus/documents.jsonl
+            knowledge-pipeline.log
+          if-no-files-found: error
+          retention-days: 30
