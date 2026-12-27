@@ -102,7 +102,7 @@ public:
 
     // Saves model configuration, every trainable Transformer parameter,
     // the completed training-step count, and AdamW optimizer state when active.
-    // The loader remains compatible with legacy checkpoint version 1 files.
+    // The loader remains compatible with legacy checkpoint versions 1 and 2.
     // Writes to a temporary file before installing the completed checkpoint.
     void save(const std::filesystem::path& path) const;
 
