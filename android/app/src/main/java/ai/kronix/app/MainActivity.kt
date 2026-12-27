@@ -55,7 +55,7 @@ class MainActivity : Activity() {
     companion object {
         private const val PICK_MODEL = 41
         private const val RELEASE_API =
-            "https://api.github.com/repos/KroN-maker/QUEEN-ENGINE/releases/latest"
+            "https://api.github.com/repos/KroN-maker/QUEEN-ENGINE/releases/tags/queen-model-latest"
         private const val MODEL_ASSET = "queen-model.ckpt"
         init { System.loadLibrary("kronix_jni") }
     }
