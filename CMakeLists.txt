@@ -27,6 +27,9 @@ set_target_properties(queen_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(QUEEN_BUILD_TOOLS)
     add_executable(queen_train tools/queen_train.cpp)
     target_link_libraries(queen_train PRIVATE queen_core)
+
+    add_executable(queen_transformer_train tools/queen_transformer_train.cpp)
+    target_link_libraries(queen_transformer_train PRIVATE queen_core)
 endif()
 
 if(QUEEN_BUILD_TESTS)
@@ -102,5 +105,18 @@ if(QUEEN_BUILD_TESTS)
                 ${CMAKE_CURRENT_SOURCE_DIR}/data/demo_corpus.txt
                 ${CMAKE_CURRENT_BINARY_DIR}/queen_demo.ckpt
                 4 0.1)
+
+        add_test(NAME queen_transformer_train_demo
+            COMMAND queen_transformer_train
+                ${CMAKE_CURRENT_SOURCE_DIR}/data/demo_corpus.txt
+                ${CMAKE_CURRENT_BINARY_DIR}/queen_transformer_demo.ckpt
+                1 0.01 2)
+        add_test(NAME queen_transformer_train_resume_demo
+            COMMAND queen_transformer_train
+                ${CMAKE_CURRENT_SOURCE_DIR}/data/demo_corpus.txt
+                ${CMAKE_CURRENT_BINARY_DIR}/queen_transformer_demo.ckpt
+                1 0.01 2)
+        set_tests_properties(queen_transformer_train_resume_demo PROPERTIES
+            DEPENDS queen_transformer_train_demo)
     endif()
 endif()
