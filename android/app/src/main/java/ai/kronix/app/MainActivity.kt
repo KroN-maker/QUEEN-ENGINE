@@ -24,7 +24,7 @@ class MainActivity : Activity() {
     private lateinit var input: EditText
     private lateinit var scroll: ScrollView
     private val blue = Color.rgb(94, 125, 255)
-    private val background = Color.rgb(12, 16, 29)
+    private val bgColor = Color.rgb(12, 16, 29)
     private val panel = Color.rgb(23, 30, 49)
 
     private external fun nativeLoadModel(path: String): String
@@ -38,8 +38,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = background
-        window.navigationBarColor = background
+        window.statusBarColor = bgColor
+        window.navigationBarColor = bgColor
         window.decorView.systemUiVisibility = 0
         buildUi()
         val saved = File(filesDir, "queen-model.ckpt")
@@ -65,7 +65,7 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(18, 18, 18, 12)
-            setBackgroundColor(background)
+            setBackgroundColor(bgColor)
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -116,7 +116,7 @@ class MainActivity : Activity() {
             setHintTextColor(Color.GRAY)
             setTextColor(Color.WHITE)
             textSize = 15f
-            singleLine = false
+            setSingleLine(false)
             maxLines = 4
             setPadding(14, 8, 14, 8)
             background = rounded(panel, 18f)
