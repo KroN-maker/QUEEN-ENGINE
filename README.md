@@ -33,7 +33,7 @@ Use tools/prepare_corpus.py for smaller corpora when exact-line deduplication an
 
 ## Cloud training from GitHub
 
-The **QUEEN Cloud Trainer** workflow can build and run the C++ trainer on a GitHub-hosted runner directly from the Actions tab, including on a phone. It accepts a committed UTF-8 corpus path, epoch count, learning rate, checkpoint interval, and resume option. Successful runs publish a downloadable checkpoint artifact and the next run can restore the latest successful checkpoint.
+The **QUEEN Cloud Trainer** workflow can build and run the C++ trainer on a GitHub-hosted runner directly from the Actions tab, including on a phone. It accepts a committed UTF-8 corpus path, epoch count, learning rate, checkpoint interval, AdamW coefficients, weight decay, and resume option. Successful runs publish a downloadable checkpoint artifact and the next run can restore the latest successful checkpoint.
 
 See [docs/QUEEN_CLOUD_TRAINER.md](docs/QUEEN_CLOUD_TRAINER.md) for phone-friendly setup steps, artifact retention, and resume limitations. The workflow does not provide training data: a suitable corpus must be added to the repository, and its rights and provenance must be checked before training.
 
