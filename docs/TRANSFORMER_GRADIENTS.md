@@ -53,15 +53,33 @@ branch. The primitive validates non-empty, rectangular, shape-compatible
 matrices. `queen_residual_gradient_test` checks both gradient paths against
 central finite differences.
 
-These are standalone mathematical primitives. They are not yet wired into
-`Model::forward`'s execution tape and do not update Transformer parameters.
+## Completed: composed feed-forward residual block
+
+`neural::feed_forward_block_forward` and
+`neural::feed_forward_block_backward` compose the pre-norm feed-forward path:
+
+`output = input + down(SiLU(gate(RMSNorm(input))) * up(RMSNorm(input)))`.
+
+The forward result owns an explicit cache for the normalized inputs, both
+linear pre-activations, the SwiGLU output, and the residual branch output.
+Backward propagation composes the residual, down Linear, SwiGLU, gate/up
+Linear, and RMSNorm derivatives. It returns gradients for the block input,
+RMSNorm scale, and all three Linear weight and bias sets.
+`queen_feed_forward_block_gradient_test` compares every input and parameter
+gradient against central finite differences on a deterministic small block.
+
+## Integration status
+
+These primitives and the composed feed-forward block are independently
+testable, but are not yet wired into `Model::forward`'s execution tape and do
+not update Transformer parameters.
 
 ## Still not implemented
 
-- Wiring linear, SwiGLU, RMSNorm, and residual forward caches and backward
-  calls into the Transformer.
-- Gradients for attention, causal attention softmax, positional embeddings,
-  and complete model parameters.
+- Gradients for attention, including causal attention softmax and Q/K/V paths.
+- Backpropagation for positional embeddings and complete Transformer parameters.
+- An end-to-end backward pass that connects the model output objective to every
+  Transformer parameter.
 - Optimizer integration or updates to Transformer weights.
 
 The Transformer remains randomly initialized and untrained. The existing
@@ -70,10 +88,10 @@ Transformer.
 
 ## Next engineering steps
 
-1. Compose residual, normalization, and feed-forward backward blocks with
-   explicit intermediate gradients and cache ownership.
-2. Derive and check causal attention gradients, including masking and softmax.
-3. Compose the full backward pass and compare selected model-parameter
-   gradients end-to-end on a tiny deterministic model.
+1. Derive and finite-difference-check causal self-attention gradients,
+   including masking, softmax, and Q/K/V projections.
+2. Compose attention and feed-forward backward paths through a full Transformer
+   layer, with explicit cache ownership.
+3. Build an end-to-end gradient check for a tiny deterministic Transformer.
 4. Only after these checks pass, introduce an optimizer and a controlled
    Transformer training step.
