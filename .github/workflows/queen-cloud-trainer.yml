@@ -1,0 +1,180 @@
+name: QUEEN Cloud Trainer
+
+on:
+  workflow_dispatch:
+    inputs:
+      corpus_path:
+        description: "Path to a committed UTF-8 corpus inside the repository"
+        required: true
+        default: "data/training_corpus.txt"
+        type: string
+      epochs:
+        description: "Additional passes over the training partition (1-100000)"
+        required: true
+        default: 1
+        type: number
+      learning_rate:
+        description: "Clipped-SGD learning rate (0, 1]"
+        required: true
+        default: "0.01"
+        type: string
+      checkpoint_every_steps:
+        description: "Save interval in update steps; 0 disables interval saves"
+        required: true
+        default: 1000
+        type: number
+      resume:
+        description: "Resume the latest successful QUEEN checkpoint when available"
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: queen-cloud-training
+  cancel-in-progress: false
+
+jobs:
+  train:
+    name: Train QUEEN Transformer on GitHub runner
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout selected branch
+        uses: actions/checkout@v6
+
+      - name: Validate corpus path and UTF-8 data
+        env:
+          CORPUS_PATH: ${{ inputs.corpus_path }}
+        run: |
+          python3 - <<'PY'
+          import codecs
+          import os
+          from pathlib import Path
+
+          raw_path = os.environ["CORPUS_PATH"]
+          relative = Path(raw_path)
+          if not raw_path or relative.is_absolute() or ".." in relative.parts:
+              raise SystemExit("corpus_path must be a relative path inside the repository and must not contain '..'")
+
+          root = Path.cwd().resolve()
+          corpus = (root / relative).resolve(strict=True)
+          if not corpus.is_relative_to(root):
+              raise SystemExit("corpus_path resolves outside the checked-out repository")
+          if not corpus.is_file():
+              raise SystemExit(f"corpus_path is not a regular file: {raw_path}")
+
+          size = corpus.stat().st_size
+          if size < 20:
+              raise SystemExit("Corpus must contain at least 20 UTF-8 bytes")
+
+          decoder = codecs.getincrementaldecoder("utf-8")("strict")
+          with corpus.open("rb") as stream:
+              while True:
+                  chunk = stream.read(1024 * 1024)
+                  if not chunk:
+                      break
+                  if b"\\x00" in chunk:
+                      raise SystemExit("Corpus contains NUL bytes; use plain UTF-8 text")
+                  decoder.decode(chunk)
+              decoder.decode(b"", final=True)
+
+          print(f"Validated corpus: {corpus.relative_to(root)} ({size} bytes)")
+          PY
+
+      - name: Configure QUEEN trainer
+        run: cmake -S . -B build -DQUEEN_BUILD_TESTS=OFF -DQUEEN_BUILD_TOOLS=ON
+
+      - name: Build QUEEN Transformer trainer
+        run: cmake --build build --target queen_transformer_train --parallel 2
+
+      - name: Prepare checkpoint directory
+        run: mkdir -p weights
+
+      - name: Restore latest successful checkpoint
+        if: ${{ inputs.resume }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          previous_run_id="$(gh run list \
+            --workflow queen-cloud-trainer.yml \
+            --branch main \
+            --status success \
+            --limit 1 \
+            --json databaseId \
+            --jq '.[0].databaseId // empty')"
+
+          if [ -z "$previous_run_id" ]; then
+            echo "No previous successful QUEEN cloud training run; starting from fresh weights."
+            exit 0
+          fi
+
+          echo "Restoring checkpoint from successful workflow run $previous_run_id"
+          gh run download "$previous_run_id" \
+            --name queen-checkpoint \
+            --dir previous-checkpoint \
+            --repo "$GITHUB_REPOSITORY"
+
+          if [ ! -s previous-checkpoint/queen_transformer.ckpt ]; then
+            echo "::error::Previous successful run did not contain queen_transformer.ckpt; refusing to silently reset training."
+            exit 1
+          fi
+
+          cp previous-checkpoint/queen_transformer.ckpt weights/queen_transformer.ckpt
+          echo "Previous checkpoint restored."
+
+      - name: Train QUEEN Transformer
+        env:
+          CORPUS_PATH: ${{ inputs.corpus_path }}
+          EPOCHS: ${{ inputs.epochs }}
+          LEARNING_RATE: ${{ inputs.learning_rate }}
+          CHECKPOINT_EVERY_STEPS: ${{ inputs.checkpoint_every_steps }}
+        run: |
+          set -euo pipefail
+          ./build/queen_transformer_train \
+            "$CORPUS_PATH" \
+            "weights/queen_transformer.ckpt" \
+            "$EPOCHS" \
+            "$LEARNING_RATE" \
+            "$CHECKPOINT_EVERY_STEPS" | tee training.log
+
+      - name: Write training summary
+        if: always()
+        env:
+          CORPUS_PATH: ${{ inputs.corpus_path }}
+          EPOCHS: ${{ inputs.epochs }}
+          LEARNING_RATE: ${{ inputs.learning_rate }}
+          CHECKPOINT_EVERY_STEPS: ${{ inputs.checkpoint_every_steps }}
+          RESUME: ${{ inputs.resume }}
+        run: |
+          {
+            echo "## QUEEN Cloud Trainer"
+            echo
+            echo "- Corpus: $CORPUS_PATH"
+            echo "- Additional epochs: $EPOCHS"
+            echo "- Learning rate: $LEARNING_RATE"
+            echo "- Checkpoint interval: $CHECKPOINT_EVERY_STEPS steps"
+            echo "- Resume enabled: $RESUME"
+            echo
+            echo "### Trainer output"
+            if [ -f training.log ]; then
+              grep -E '^(QUEEN Transformer|corpus_bytes=|training_bytes=|validation_bytes=|epoch=|training_complete=|checkpoint=)' training.log || true
+            else
+              echo "Training did not produce a log."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload checkpoint and training log
+        if: always() && hashFiles('weights/queen_transformer.ckpt') != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: queen-checkpoint
+          path: |
+            weights/queen_transformer.ckpt
+            training.log
+          if-no-files-found: warn
+          retention-days: 30
