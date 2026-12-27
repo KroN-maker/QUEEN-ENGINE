@@ -24,10 +24,10 @@ Only upload material you have the right to use for model training. Check its pro
 4. Tap **Run workflow** and select the branch containing your corpus (normally **main**).
 5. Enter the corpus path, for example **data/training_corpus.txt**.
 6. Choose the number of additional epochs and learning rate.
-7. Leave **Resume** enabled to continue from the latest successful QUEEN Cloud Trainer checkpoint, or disable it to start from random weights.
+7. Leave **Resume** enabled to continue from the latest successful QUEEN Cloud Trainer checkpoint, or disable it to start from random weights. Keep beta1, beta2, epsilon, and weight_decay unchanged when resuming; the learning rate may be adjusted.
 8. Start the workflow and open its run to follow the build and training logs.
 
-The initial suggested values are 1 epoch and a learning rate of 0.01. They are conservative starting settings for a first experiment, not a promise of good model quality. Compare both training and validation loss before changing them.
+The initial suggested values are 1 epoch and a learning rate of 0.001. AdamW defaults are beta1=0.9, beta2=0.999, epsilon=1e-8, and weight_decay=0.01. These are starting settings, not a promise of good model quality. Compare both training and validation loss before changing them.
 
 ## 3. Checkpoint and resume behavior
 
@@ -50,4 +50,4 @@ This workflow uses a GitHub-hosted CPU runner, not your Redmi phone. The job has
 
 ## 5. Current training limitations
 
-The current trainer uses clipped SGD with a constant learning rate. It does not yet have AdamW, optimizer-state checkpoints, mini-batch accumulation, data shuffling, or exact interrupted-run cursor restoration. The cloud workflow makes existing training accessible from a phone; it does not remove these model/trainer limitations.
+The current trainer uses clipped AdamW with bias-corrected first/second moments and decoupled weight decay. Optimizer moments, optimizer step count, and beta1/beta2/epsilon/weight_decay are saved in checkpoint v2; v1 checkpoints remain loadable. The learning rate may be changed between runs, but the other AdamW settings must match the saved state. The trainer still performs one update per context window and does not yet support mini-batch accumulation, data shuffling, or exact interrupted-run cursor restoration. The cloud workflow makes existing training accessible from a phone; it does not remove these model/trainer limitations.
