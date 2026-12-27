@@ -23,7 +23,7 @@ Only upload material you have the right to use for model training. Check its pro
 3. Select **QUEEN Cloud Trainer**.
 4. Tap **Run workflow** and select the branch containing your corpus (normally **main**).
 5. Enter the corpus path, for example **data/training_corpus.txt**.
-6. Choose the number of additional epochs and learning rate.
+6. Choose the number of additional epochs, learning rate, and AdamW settings. Keep beta1, beta2, epsilon, and weight_decay unchanged when continuing from an existing checkpoint.
 7. Leave **Resume** enabled to continue from the latest successful QUEEN Cloud Trainer checkpoint, or disable it to start from random weights. Keep beta1, beta2, epsilon, and weight_decay unchanged when resuming; the learning rate may be adjusted.
 8. Start the workflow and open its run to follow the build and training logs.
 
