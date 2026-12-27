@@ -6,7 +6,7 @@ namespace {
 constexpr std::array<std::uint8_t, 8> kCheckpointMagic{
     'Q', 'U', 'E', 'E', 'N', 'W', 'T', 0
 };
-constexpr std::uint32_t kCheckpointVersion = 2;
+constexpr std::uint32_t kCheckpointVersion = 3;
 constexpr std::uint64_t kMaximumCheckpointBytes = 1024ULL * 1024ULL * 1024ULL;
 constexpr std::uint64_t kCheckpointHeaderBytes = 56;
 constexpr std::uint64_t kCheckpointTrailerBytes = 8;
@@ -198,6 +198,10 @@ void Model::save(const std::filesystem::path& path) const {
             expected_size,
             checked_multiply(parameter_count, 2U * sizeof(float)));
     }
+    expected_size = checked_add(expected_size, sizeof(std::uint32_t));
+    if (impl_->training_progress.initialized) {
+        expected_size = checked_add(expected_size, 7U * sizeof(std::uint64_t));
+    }
     expected_size = checked_add(expected_size, kCheckpointTrailerBytes);
     if (expected_size > kMaximumCheckpointBytes) {
         throw std::runtime_error(
@@ -254,6 +258,18 @@ void Model::save(const std::filesystem::path& path) const {
         append_u64(bytes, parameter_count);
         append_vector(bytes, impl_->adamw_first_moment);
         append_vector(bytes, impl_->adamw_second_moment);
+    }
+
+    append_u32(bytes, impl_->training_progress.initialized ? 1U : 0U);
+    if (impl_->training_progress.initialized) {
+        const auto& progress = impl_->training_progress;
+        append_u64(bytes, progress.corpus_fingerprint);
+        append_u64(bytes, progress.corpus_bytes);
+        append_u64(bytes, progress.training_bytes);
+        append_u64(bytes, progress.context_length);
+        append_u64(bytes, progress.mini_batch_size);
+        append_u64(bytes, progress.next_epoch);
+        append_u64(bytes, progress.next_offset);
     }
 
     if (bytes.size() + kCheckpointTrailerBytes != expected_size) {
@@ -332,7 +348,7 @@ Model Model::load(const std::filesystem::path& path) {
 
     CheckpointReader reader(bytes, bytes.size() - kCheckpointTrailerBytes, 8);
     const std::uint32_t checkpoint_version = reader.read_u32();
-    if (checkpoint_version != 1U && checkpoint_version != kCheckpointVersion) {
+    if (checkpoint_version < 1U || checkpoint_version > kCheckpointVersion) {
         throw std::runtime_error("QUEEN checkpoint version is not supported");
     }
 
@@ -427,7 +443,7 @@ Model Model::load(const std::filesystem::path& path) {
             }
             const std::uint64_t expected_moment_bytes =
                 checked_multiply(expected_count, 2U * sizeof(float));
-            if (reader.remaining() != expected_moment_bytes) {
+            if (reader.remaining() < expected_moment_bytes) {
                 throw std::runtime_error("QUEEN checkpoint AdamW payload length is invalid");
             }
 
@@ -448,8 +464,43 @@ Model Model::load(const std::filesystem::path& path) {
         }
     }
 
-    if (reader.remaining() != 0) {
+    if (checkpoint_version == 2U && reader.remaining() != 0U) {
         throw std::runtime_error("QUEEN checkpoint parameter payload has an unexpected length");
+    }
+
+    if (checkpoint_version >= 3U) {
+        const std::uint32_t has_training_progress = reader.read_u32();
+        if (has_training_progress > 1U) {
+            throw std::runtime_error("QUEEN checkpoint contains an unknown trainer-progress state");
+        }
+        if (has_training_progress == 1U) {
+            TrainingProgress progress;
+            progress.initialized = true;
+            progress.corpus_fingerprint = reader.read_u64();
+            progress.corpus_bytes = reader.read_u64();
+            progress.training_bytes = reader.read_u64();
+            progress.context_length = reader.read_u64();
+            progress.mini_batch_size = reader.read_u64();
+            progress.next_epoch = reader.read_u64();
+            progress.next_offset = reader.read_u64();
+
+            if (progress.corpus_bytes < 20U ||
+                progress.training_bytes < 2U ||
+                progress.training_bytes >= progress.corpus_bytes ||
+                progress.context_length != config.context_length ||
+                progress.mini_batch_size == 0U ||
+                progress.mini_batch_size > 128U ||
+                progress.next_offset > progress.training_bytes ||
+                (progress.next_offset != progress.training_bytes &&
+                 progress.next_offset % progress.context_length != 0U)) {
+                throw std::runtime_error("QUEEN checkpoint contains invalid trainer progress");
+            }
+            impl.training_progress = progress;
+        }
+    }
+
+    if (reader.remaining() != 0U) {
+        throw std::runtime_error("QUEEN checkpoint payload has an unexpected length");
     }
     impl.training_step_count = saved_training_steps;
     return model;
