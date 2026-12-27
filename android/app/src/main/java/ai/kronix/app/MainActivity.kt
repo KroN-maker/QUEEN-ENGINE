@@ -353,8 +353,14 @@ class MainActivity : Activity() {
                     setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
                     setRequestProperty("User-Agent", "KRONIX-Android")
                 }
-                if (connection.responseCode !in 200..299) {
-                    throw IllegalStateException("GitHub вернул HTTP ${connection.responseCode}")
+                val releaseResponseCode = connection.responseCode
+                if (releaseResponseCode == 404) {
+                    throw IllegalStateException(
+                        "Модель QUEEN пока не опубликована. Когда обучение завершится и мы выпустим официальный релиз, её можно будет скачать здесь."
+                    )
+                }
+                if (releaseResponseCode !in 200..299) {
+                    throw IllegalStateException("Не удалось проверить релиз QUEEN: HTTP $releaseResponseCode")
                 }
                 val release = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
                 val assets = release.optJSONArray("assets") ?: throw IllegalStateException("В релизе нет файлов.")
