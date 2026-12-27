@@ -110,29 +110,58 @@ against central finite differences on a deterministic small Transformer layer.
 This verifies that the chain rule is correctly carried across the attention
 and FFN residual boundary, not just within each block independently.
 
+## Completed: full-model training path
+
+`Model::forward` now uses the same tested composed Transformer layer
+implementation as the standalone gradient tests. The model retains a cache
+for every layer during a training pass.
+
+`Model::train_step(token_ids, targets, learning_rate)` now performs one
+complete next-token training step:
+1. Run the full decoder Transformer and tied output projection.
+2. Compute mean softmax cross-entropy and logit gradients.
+3. Backpropagate through the tied output projection and final RMSNorm.
+4. Backpropagate through every Transformer layer in reverse order.
+5. Accumulate gradients into token embeddings (including the tied output
+   projection contribution) and positional embeddings.
+6. Apply global gradient-norm clipping at 1.0 and update every parameter with
+   SGD.
+
+`Model::evaluate_loss` measures the same objective without changing weights.
+`ModelTrainingResult` reports pre-update loss, the unclipped global gradient
+norm, and the completed update count. Invalid learning rates, invalid token
+IDs, mismatched targets, and non-finite gradients are rejected.
+
+`queen_model_training_test` trains a deterministic tiny Transformer on a
+repeated next-token sequence, verifies nonzero finite gradients and parameter
+changes, and confirms that the full-model loss decreases after 100 updates.
+
+This is the first end-to-end training path for the Transformer itself. It is
+still a research baseline: plain SGD, a tiny test corpus, no checkpoint format
+for Transformer weights yet, and no claim of useful conversational quality.
+Training on a large, curated corpus and measuring held-out perplexity remain
+necessary.
+
 ## Integration status
 
-The attention block, feed-forward block, and their composed Transformer
-layer now have independently tested backward paths. They are not yet wired
-into `Model::forward`'s execution tape and do not update Transformer parameters.
+The composed Transformer layer is now used by `Model::forward`, and
+`Model::train_step` backpropagates through all layers and updates model
+parameters, including tied token embeddings and positional embeddings.
 
 ## Still not implemented
 
-- Backpropagation for positional embeddings and complete Transformer parameters.
-- An end-to-end backward pass that connects the model output objective to every
-  Transformer parameter.
-- Optimizer integration or updates to Transformer weights.
+- A persistent checkpoint format for saving and restoring all Transformer weights.
+- More advanced optimizers (for example AdamW), learning-rate schedules, and
+  gradient accumulation for larger batches.
+- A production corpus pipeline, held-out perplexity evaluation, and quality tests.
 
-The Transformer remains randomly initialized and untrained. The existing
-trainable bigram baseline is a separate model and does not train this
-Transformer.
+The Transformer is now trainable, but a newly initialized instance remains
+random until trained. The existing trainable bigram baseline is a separate
+model and does not train this Transformer.
 
 ## Next engineering steps
 
-1. Wire the composed layer into the actual model execution path and retain
-   per-layer caches for backward propagation.
-2. Add backward propagation for positional embeddings and the tied output
-   projection so gradients reach every model parameter.
-3. Build an end-to-end gradient check for a tiny deterministic Transformer.
-4. Only after the complete gradient check passes, introduce an optimizer and
-   a controlled Transformer training step.
+1. Add Transformer checkpoint save/load and verify exact prediction recovery.
+2. Add AdamW, learning-rate scheduling, and mini-batch/gradient accumulation.
+3. Prepare licensed, deduplicated training and validation corpora and measure
+   held-out loss/perplexity.

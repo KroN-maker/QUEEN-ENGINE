@@ -84,6 +84,10 @@ if(QUEEN_BUILD_TESTS)
     target_link_libraries(queen_transformer_layer_block_gradient_test PRIVATE queen_core)
     add_test(NAME queen_transformer_layer_block_gradient_test COMMAND queen_transformer_layer_block_gradient_test)
 
+    add_executable(queen_model_training_test tests/model_training_test.cpp)
+    target_link_libraries(queen_model_training_test PRIVATE queen_core)
+    add_test(NAME queen_model_training_test COMMAND queen_model_training_test)
+
     add_executable(queen_bigram_training_test tests/bigram_training_test.cpp)
     target_link_libraries(queen_bigram_training_test PRIVATE queen_core)
     add_test(NAME queen_bigram_training_test COMMAND queen_bigram_training_test)

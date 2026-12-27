@@ -15,8 +15,15 @@ struct ModelConfig {
     std::uint64_t initialization_seed = 1;
 };
 
-// Decoder-only Transformer initialized from a reproducible random seed.
-// It is an untrained research model until optimized on a training corpus.
+struct ModelTrainingResult {
+    float loss = 0.0F;
+    float gradient_l2_norm = 0.0F;
+    std::uint64_t training_step = 0;
+};
+
+// Decoder-only Transformer with a full next-token training path.
+// Parameters start from a reproducible random initialization; useful language
+// behavior requires training on a suitable, sufficiently large corpus.
 class Model final {
 public:
     explicit Model(ModelConfig config);
@@ -30,9 +37,22 @@ public:
     [[nodiscard]] const ModelConfig& config() const noexcept;
 
     // Returns one vocabulary-logit vector per input token.
-    // Causal masking ensures position i cannot attend to positions > i.
     [[nodiscard]] std::vector<std::vector<float>>
     forward(const std::vector<std::uint32_t>& token_ids) const;
+
+    // targets[i] is the desired token predicted at input position i.
+    [[nodiscard]] float evaluate_loss(
+        const std::vector<std::uint32_t>& token_ids,
+        const std::vector<std::uint32_t>& targets) const;
+
+    // Runs full-model backpropagation and one SGD update. Global gradient
+    // clipping at norm 1.0 is applied before updating all model parameters.
+    [[nodiscard]] ModelTrainingResult train_step(
+        const std::vector<std::uint32_t>& token_ids,
+        const std::vector<std::uint32_t>& targets,
+        float learning_rate);
+
+    [[nodiscard]] std::uint64_t training_steps() const noexcept;
 
 private:
     struct Impl;
