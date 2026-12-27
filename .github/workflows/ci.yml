@@ -17,6 +17,8 @@ jobs:
         run: cmake --build build --parallel 2
       - name: Test
         run: ctest --test-dir build --output-on-failure
+      - name: Test Python knowledge pipeline tools
+        run: python3 -m unittest discover -s tests -p 'test_queen_*.py' -v
       - name: Upload trained demo checkpoint
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v6
