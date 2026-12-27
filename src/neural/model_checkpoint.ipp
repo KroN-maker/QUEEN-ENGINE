@@ -369,10 +369,13 @@ Model Model::load(const std::filesystem::path& path) {
     const std::uint64_t model_payload_size = checked_add(
         kCheckpointHeaderBytes,
         checked_multiply(expected_count, sizeof(float)));
-    const std::uint64_t minimum_size = checked_add(
+    std::uint64_t minimum_size = checked_add(
         checked_add(model_payload_size,
                     checkpoint_version >= 2U ? sizeof(std::uint32_t) : 0U),
         kCheckpointTrailerBytes);
+    if (checkpoint_version >= 3U) {
+        minimum_size = checked_add(minimum_size, sizeof(std::uint32_t));
+    }
     if (file_size < minimum_size ||
         (checkpoint_version == 1U &&
          file_size != checked_add(model_payload_size, kCheckpointTrailerBytes))) {
