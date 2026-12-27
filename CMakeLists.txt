@@ -15,6 +15,7 @@ add_library(queen_core
     src/neural/swiglu.cpp
     src/neural/residual.cpp
     src/neural/feed_forward_block.cpp
+    src/neural/attention_block.cpp
     src/neural/model.cpp
     src/tokenizer/byte_tokenizer.cpp
 )
@@ -73,6 +74,10 @@ if(QUEEN_BUILD_TESTS)
     add_executable(queen_feed_forward_block_gradient_test tests/feed_forward_block_gradient_test.cpp)
     target_link_libraries(queen_feed_forward_block_gradient_test PRIVATE queen_core)
     add_test(NAME queen_feed_forward_block_gradient_test COMMAND queen_feed_forward_block_gradient_test)
+
+    add_executable(queen_attention_block_gradient_test tests/attention_block_gradient_test.cpp)
+    target_link_libraries(queen_attention_block_gradient_test PRIVATE queen_core)
+    add_test(NAME queen_attention_block_gradient_test COMMAND queen_attention_block_gradient_test)
 
     add_executable(queen_bigram_training_test tests/bigram_training_test.cpp)
     target_link_libraries(queen_bigram_training_test PRIVATE queen_core)
