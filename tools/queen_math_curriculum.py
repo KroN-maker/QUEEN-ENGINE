@@ -24,6 +24,13 @@ def qa(topic: str, grade: int, question: str, solution: str, answer: str) -> str
 def build_examples() -> list[str]:
     items: list[str] = []
 
+    # Grade 1: counting and single-digit addition/subtraction.
+    for n in range(1, 31):
+        items.append(qa("счёт и сложение", 1, f"Сколько будет {n} + 1?",
+                        f"Следующее натуральное число после {n} — это {n+1}.", str(n+1)))
+        items.append(qa("счёт и вычитание", 1, f"Сколько будет {n+1} − 1?",
+                        f"Предыдущее число перед {n+1} — это {n}.", str(n)))
+
     # Grades 1-4: arithmetic, order of operations, measurement and geometry.
     for a in range(11, 51):
         b = (a * 7) % 39 + 11
@@ -68,7 +75,7 @@ def build_examples() -> list[str]:
         items.append(qa("отрицательные числа", 6, f"Вычисли ({-n}) + {n+5}.",
                         f"Числа разных знаков: вычитаем модули {n+5} − {n} = 5; знак положительный.", "5"))
         dec = n / 10
-        items.append(qa("десятичные дроби", 5, f"Вычисли {dec:.1f} + 0,5.",
+        items.append(qa("десятичные дроби", 5, f"Вычисли {dec:.1f} + 0,5.".replace(".", ","),
                         f"Складываем десятые: {dec:.1f} + 0,5 = {dec+0.5:.1f}.",
                         f"{dec+0.5:.1f}".replace(".", ",")))
 
