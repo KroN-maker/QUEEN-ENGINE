@@ -233,61 +233,46 @@ PartitionResult process_partition(const std::filesystem::path& corpus_path,
 
 void print_usage() {
     std::cerr
-        << "Usage: queen_transformer_train <corpus.txt> <checkpoint.ckpt> "
-           "[epochs] [learning_rate] [checkpoint_every_steps] "
-           "[beta1] [beta2] [epsilon] [weight_decay] [mini_batch_size] "
-           "[max_updates_per_run]\n"
-        << "Defaults: epochs=1, learning_rate=0.001, checkpoint_every_steps=1000, "
-           "beta1=0.9, beta2=0.999, epsilon=1e-8, weight_decay=0.01, "
-           "mini_batch_size=4, max_updates_per_run=0 (unlimited)\n"
-        << "Every completed mini-batch is saved with its exact corpus cursor.\n"
-        << "The final 10% of the corpus is held out for validation.\n";
+        << "Usage: queen_transformer_train <corpus.txt> <checkpoint.ckpt> [training options...]\n"
+        << "   or: queen_transformer_train --separate <train.txt> <validation.txt> <checkpoint.ckpt> [training options...]\n"
+        << "Options: [epochs] [learning_rate] [checkpoint_every_steps] [beta1] [beta2] [epsilon] [weight_decay] [mini_batch_size] [max_updates_per_run]\n"
+        << "Separate mode validates only on validation.txt; it is never used for weight updates.\n";
 }
 
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 3 || argc > 12) {
+    const bool separate_partitions = argc > 1 && std::string(argv[1]) == "--separate";
+    if ((!separate_partitions && (argc < 3 || argc > 12)) ||
+        (separate_partitions && (argc < 5 || argc > 14))) {
         print_usage();
         return 2;
     }
 
     try {
-        const std::filesystem::path corpus_path(argv[1]);
-        const std::filesystem::path checkpoint_path(argv[2]);
-        const std::uint64_t epochs = argc >= 4 ? parse_unsigned(argv[3], "epochs") : 1U;
-        const float learning_rate =
-            argc >= 5 ? parse_learning_rate(argv[4]) : 0.001F;
+        const int option_base = separate_partitions ? 5 : 3;
+        const std::filesystem::path corpus_path(separate_partitions ? argv[2] : argv[1]);
+        const std::filesystem::path validation_path(separate_partitions ? argv[3] : argv[1]);
+        const std::filesystem::path checkpoint_path(separate_partitions ? argv[4] : argv[2]);
+        const std::uint64_t epochs = argc > option_base ? parse_unsigned(argv[option_base], "epochs") : 1U;
+        const float learning_rate = argc > option_base + 1 ? parse_learning_rate(argv[option_base + 1]) : 0.001F;
         const std::uint64_t checkpoint_every_steps =
-            argc >= 6 ? parse_unsigned(argv[5], "checkpoint_every_steps") : 1000U;
+            argc > option_base + 2 ? parse_unsigned(argv[option_base + 2], "checkpoint_every_steps") : 1000U;
 
         queen::neural::AdamWConfig optimizer_config;
-        if (argc >= 7) {
-            optimizer_config.beta1 = parse_optimizer_float(
-                argv[6], "beta1", 0.0F, 1.0F, true, false);
-        }
-        if (argc >= 8) {
-            optimizer_config.beta2 = parse_optimizer_float(
-                argv[7], "beta2", 0.0F, 1.0F, true, false);
-        }
-        if (argc >= 9) {
-            optimizer_config.epsilon = parse_optimizer_float(
-                argv[8], "epsilon", 0.0F, 1.0F, false, true);
-        }
-        if (argc >= 10) {
-            optimizer_config.weight_decay = parse_optimizer_float(
-                argv[9], "weight_decay", 0.0F, 1.0F, true, true);
-        }
-
+        if (argc > option_base + 3) optimizer_config.beta1 = parse_optimizer_float(argv[option_base + 3], "beta1", 0.0F, 1.0F, true, false);
+        if (argc > option_base + 4) optimizer_config.beta2 = parse_optimizer_float(argv[option_base + 4], "beta2", 0.0F, 1.0F, true, false);
+        if (argc > option_base + 5) optimizer_config.epsilon = parse_optimizer_float(argv[option_base + 5], "epsilon", 0.0F, 1.0F, false, true);
+        if (argc > option_base + 6) optimizer_config.weight_decay = parse_optimizer_float(argv[option_base + 6], "weight_decay", 0.0F, 1.0F, true, true);
         const std::uint64_t mini_batch_size_arg =
-            argc >= 11 ? parse_unsigned(argv[10], "mini_batch_size") : 4U;
+            argc > option_base + 7 ? parse_unsigned(argv[option_base + 7], "mini_batch_size") : 4U;
         if (mini_batch_size_arg == 0U || mini_batch_size_arg > 128U) {
             throw std::invalid_argument("mini_batch_size must be in [1, 128]");
         }
         const auto mini_batch_size =
             static_cast<std::uint32_t>(mini_batch_size_arg);
         const std::uint64_t max_updates_per_run =
-            argc >= 12 ? parse_unsigned(argv[11], "max_updates_per_run") : 0U;
+            argc > option_base + 8 ? parse_unsigned(argv[option_base + 8], "max_updates_per_run") : 0U;
 
         if (epochs == 0U || epochs > 100000U) {
             throw std::invalid_argument("epochs must be in [1, 100000]");
@@ -296,26 +281,32 @@ int main(int argc, char** argv) {
             throw std::invalid_argument("corpus and checkpoint paths must not be empty");
         }
 
-        std::error_code file_error;
-        const std::uintmax_t raw_size =
-            std::filesystem::file_size(corpus_path, file_error);
-        if (file_error) {
-            throw std::runtime_error("QUEEN cannot inspect corpus: " + file_error.message());
+        std::error_code train_error;
+        const std::uintmax_t train_raw_size = std::filesystem::file_size(corpus_path, train_error);
+        if (train_error || train_raw_size < 2U || train_raw_size > static_cast<std::uintmax_t>(std::numeric_limits<std::streamoff>::max()))
+            throw std::runtime_error("QUEEN training corpus is missing, too small, or too large");
+        std::uint64_t file_size = static_cast<std::uint64_t>(train_raw_size);
+        std::uint64_t validation_size = 0U;
+        std::uint64_t training_end = 0U;
+        std::uint64_t corpus_fingerprint = fingerprint_corpus(corpus_path);
+        if (separate_partitions) {
+            std::error_code validation_error;
+            const std::uintmax_t validation_raw_size = std::filesystem::file_size(validation_path, validation_error);
+            if (validation_error || validation_raw_size < 2U || validation_raw_size > static_cast<std::uintmax_t>(std::numeric_limits<std::streamoff>::max()))
+                throw std::runtime_error("QUEEN validation corpus is missing, too small, or too large");
+            validation_size = static_cast<std::uint64_t>(validation_raw_size);
+            if (validation_size > std::numeric_limits<std::uint64_t>::max() - file_size)
+                throw std::overflow_error("QUEEN combined corpus size overflow");
+            file_size += validation_size;
+            const std::uint64_t validation_fingerprint = fingerprint_corpus(validation_path);
+            corpus_fingerprint ^= validation_fingerprint + 0x9e3779b97f4a7c15ULL +
+                                  (corpus_fingerprint << 6U) + (corpus_fingerprint >> 2U);
+            training_end = static_cast<std::uint64_t>(train_raw_size);
+        } else {
+            if (file_size < 20U) throw std::runtime_error("QUEEN corpus must contain at least 20 UTF-8 bytes for train/validation split");
+            validation_size = std::max<std::uint64_t>(2U, file_size / 10U);
+            training_end = file_size - validation_size;
         }
-        if (raw_size < 20U) {
-            throw std::runtime_error(
-                "QUEEN corpus must contain at least 20 UTF-8 bytes for train/validation split");
-        }
-        if (raw_size > static_cast<std::uintmax_t>(
-                           std::numeric_limits<std::streamoff>::max())) {
-            throw std::runtime_error("QUEEN corpus is too large for platform file offsets");
-        }
-
-        const std::uint64_t file_size = static_cast<std::uint64_t>(raw_size);
-        const std::uint64_t validation_size =
-            std::max<std::uint64_t>(2U, file_size / 10U);
-        const std::uint64_t training_end = file_size - validation_size;
-        const std::uint64_t corpus_fingerprint = fingerprint_corpus(corpus_path);
 
         const bool checkpoint_exists = std::filesystem::exists(checkpoint_path);
         std::unique_ptr<queen::neural::Model> model;
@@ -369,7 +360,8 @@ int main(int argc, char** argv) {
         const std::uint64_t target_epoch = progress.next_epoch + epochs;
 
         std::cout << std::fixed << std::setprecision(6)
-                  << "QUEEN Transformer Exact Resume Trainer 4.0\n"
+                  << "QUEEN Transformer Exact Resume Trainer 5.0\n"
+                  << "partition_mode=" << (separate_partitions ? "separate_files" : "legacy_tail_split") << '\n'
                   << "optimizer=AdamW\n"
                   << "beta1=" << optimizer_config.beta1 << '\n'
                   << "beta2=" << optimizer_config.beta2 << '\n'
@@ -451,14 +443,17 @@ int main(int argc, char** argv) {
                 model->save(checkpoint_path);
             }
 
-            const PartitionResult validation = process_partition(
-                corpus_path, training_end, file_size, training_end,
-                config.context_length, 1U,
-                [&](const std::vector<queen::neural::TrainingExample>& batch,
-                    std::uint64_t) {
-                    return StepOutcome{model->evaluate_loss(
-                        batch.front().token_ids, batch.front().targets), true};
-                });
+            const PartitionResult validation = separate_partitions
+                ? process_partition(validation_path, 0U, validation_size, 0U,
+                    config.context_length, 1U,
+                    [&](const std::vector<queen::neural::TrainingExample>& batch, std::uint64_t) {
+                        return StepOutcome{model->evaluate_loss(batch.front().token_ids, batch.front().targets), true};
+                    })
+                : process_partition(corpus_path, training_end, file_size, training_end,
+                    config.context_length, 1U,
+                    [&](const std::vector<queen::neural::TrainingExample>& batch, std::uint64_t) {
+                        return StepOutcome{model->evaluate_loss(batch.front().token_ids, batch.front().targets), true};
+                    });
 
             std::cout << "epoch=" << (epoch_index + 1U);
             if (training.metrics.token_count != 0U) {
