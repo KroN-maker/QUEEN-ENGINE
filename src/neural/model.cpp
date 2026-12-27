@@ -6,6 +6,10 @@
 #include "queen/neural/transformer_layer_block.hpp"
 
 #include <algorithm>
+#include <array>
+#include <bit>
+#include <filesystem>
+#include <fstream>
 #include <cmath>
 #include <limits>
 #include <random>
@@ -363,5 +367,7 @@ ModelTrainingResult Model::train_step(
 std::uint64_t Model::training_steps() const noexcept {
     return impl_ ? impl_->training_step_count : 0U;
 }
+
+#include "model_checkpoint.ipp"
 
 } // namespace queen::neural
