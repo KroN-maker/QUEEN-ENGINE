@@ -30,6 +30,9 @@ if(QUEEN_BUILD_TOOLS)
 
     add_executable(queen_transformer_train tools/queen_transformer_train.cpp)
     target_link_libraries(queen_transformer_train PRIVATE queen_core)
+
+    add_executable(queen_model_exam tools/queen_model_exam.cpp)
+    target_link_libraries(queen_model_exam PRIVATE queen_core)
 endif()
 
 if(QUEEN_BUILD_TESTS)
