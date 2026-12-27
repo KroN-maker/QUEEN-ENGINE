@@ -255,7 +255,8 @@ int main(int argc, char** argv) {
                   << "optimizer=AdamW\n"
                   << "beta1=" << optimizer_config.beta1 << '\n'
                   << "beta2=" << optimizer_config.beta2 << '\n'
-                  << "epsilon=" << optimizer_config.epsilon << '\n'
+                  << "epsilon=" << std::scientific << optimizer_config.epsilon
+                  << std::fixed << '\n'
                   << "weight_decay=" << optimizer_config.weight_decay << '\n'
                   << "optimizer_steps=" << model->optimizer_steps() << '\n'
                   << "corpus_bytes=" << file_size << '\n'
