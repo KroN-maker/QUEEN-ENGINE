@@ -16,12 +16,12 @@ on:
       train_corpus_path:
         description: "Prepared training file path"
         required: true
-        default: "prepared-data/train.txt"
+        default: "prepared-data/build/queen-tatoeba-prepared/train.txt"
         type: string
       validation_corpus_path:
         description: "Prepared validation file path"
         required: true
-        default: "prepared-data/validation.txt"
+        default: "prepared-data/build/queen-tatoeba-prepared/validation.txt"
         type: string
       publish_release:
         description: "Publish only after a completed training run"
