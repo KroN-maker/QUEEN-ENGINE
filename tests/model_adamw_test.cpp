@@ -62,9 +62,11 @@ int main() {
 
     const auto directory = std::filesystem::temp_directory_path();
     const auto checkpoint_path = directory / "queen_adamw_roundtrip.ckpt";
+    const auto v2_path = directory / "queen_adamw_legacy_v2.ckpt";
     const auto legacy_path = directory / "queen_adamw_legacy_v1.ckpt";
     std::error_code ignored;
     std::filesystem::remove(checkpoint_path, ignored);
+    std::filesystem::remove(v2_path, ignored);
     std::filesystem::remove(legacy_path, ignored);
 
     original.save(checkpoint_path);
@@ -99,7 +101,41 @@ int main() {
     }
     assert(rejected_changed_config);
 
-    // Checkpoint v1 had no optimizer section. Verify that v2 still loads it.
+    // Checkpoint v2 has optimizer state but no trainer-progress marker.
+    // Strip only the trailing v3 progress flag to reconstruct that layout.
+    original.save(checkpoint_path);
+    {
+        std::ifstream v3_input(checkpoint_path, std::ios::binary);
+        std::vector<char> v2_bytes(
+            (std::istreambuf_iterator<char>(v3_input)),
+            std::istreambuf_iterator<char>());
+        const std::size_t progress_flag_offset = v2_bytes.size() - 8U - 4U;
+        v2_bytes.erase(
+            v2_bytes.begin() + static_cast<std::ptrdiff_t>(progress_flag_offset),
+            v2_bytes.begin() + static_cast<std::ptrdiff_t>(progress_flag_offset + 4U));
+        v2_bytes[8] = 2;
+        v2_bytes[9] = 0;
+        v2_bytes[10] = 0;
+        v2_bytes[11] = 0;
+        const std::uint64_t v2_checksum = checksum(v2_bytes, v2_bytes.size() - 8U);
+        write_u64_le(v2_bytes, v2_bytes.size() - 8U, v2_checksum);
+        std::ofstream v2_output(v2_path, std::ios::binary | std::ios::trunc);
+        v2_output.write(v2_bytes.data(), static_cast<std::streamsize>(v2_bytes.size()));
+        assert(static_cast<bool>(v2_output));
+    }
+    Model loaded_v2 = Model::load(v2_path);
+    assert(loaded_v2.training_steps() == original.training_steps());
+    assert(loaded_v2.optimizer_steps() == original.optimizer_steps());
+    assert(loaded_v2.forward(inputs) == original.forward(inputs));
+    const auto original_after_v2 = original.train_step_adamw(
+        inputs, targets, 0.003F, optimizer_config);
+    const auto loaded_after_v2 = loaded_v2.train_step_adamw(
+        inputs, targets, 0.003F, optimizer_config);
+    assert(original_after_v2.loss == loaded_after_v2.loss);
+    assert(original_after_v2.gradient_l2_norm == loaded_after_v2.gradient_l2_norm);
+    assert(original.forward(inputs) == loaded_v2.forward(inputs));
+
+    // Checkpoint v1 had no optimizer section. Verify that it still loads.
     Model legacy_source(model_config);
     legacy_source.save(checkpoint_path);
     std::ifstream input(checkpoint_path, std::ios::binary);
@@ -140,6 +176,7 @@ int main() {
     assert(restored.training_steps() == steps_before_invalid);
 
     std::filesystem::remove(checkpoint_path, ignored);
+    std::filesystem::remove(v2_path, ignored);
     std::filesystem::remove(legacy_path, ignored);
     return 0;
 }
