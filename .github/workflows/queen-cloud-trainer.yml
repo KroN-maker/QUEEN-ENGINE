@@ -106,6 +106,9 @@ jobs:
           python3 tools/queen_tatoeba_cc0.py \
             --archive tatoeba-cc0.tar.bz2 \
             --output-dir build/queen-tatoeba-raw
+          python3 tools/queen_math_curriculum.py \
+            --output build/queen-tatoeba-raw/math-grade-1-10.txt \
+            --manifest build/queen-tatoeba-raw/sources.json
           python3 tools/queen_knowledge_pipeline.py \
             --manifest build/queen-tatoeba-raw/sources.json \
             --output-dir build/queen-tatoeba-prepared \
