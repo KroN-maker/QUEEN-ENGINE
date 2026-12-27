@@ -23,6 +23,11 @@ on:
         required: true
         default: 1000
         type: number
+      mini_batch_size:
+        description: "Number of corpus windows accumulated before one AdamW update (1-128)"
+        required: true
+        default: 4
+        type: number
       beta1:
         description: "AdamW first-moment coefficient; keep unchanged when resuming"
         required: true
@@ -157,6 +162,7 @@ jobs:
           ADAMW_BETA2: ${{ inputs.beta2 }}
           ADAMW_EPSILON: ${{ inputs.epsilon }}
           ADAMW_WEIGHT_DECAY: ${{ inputs.weight_decay }}
+          MINI_BATCH_SIZE: ${{ inputs.mini_batch_size }}
         run: |
           set -euo pipefail
           ./build/queen_transformer_train \
@@ -168,7 +174,8 @@ jobs:
             "$ADAMW_BETA1" \
             "$ADAMW_BETA2" \
             "$ADAMW_EPSILON" \
-            "$ADAMW_WEIGHT_DECAY" | tee training.log
+            "$ADAMW_WEIGHT_DECAY" \
+            "$MINI_BATCH_SIZE" | tee training.log
 
       - name: Write training summary
         if: always()
@@ -181,6 +188,7 @@ jobs:
           ADAMW_BETA2: ${{ inputs.beta2 }}
           ADAMW_EPSILON: ${{ inputs.epsilon }}
           ADAMW_WEIGHT_DECAY: ${{ inputs.weight_decay }}
+          MINI_BATCH_SIZE: ${{ inputs.mini_batch_size }}
           RESUME: ${{ inputs.resume }}
         run: |
           {
@@ -194,11 +202,12 @@ jobs:
             echo "- AdamW beta2: $ADAMW_BETA2"
             echo "- AdamW epsilon: $ADAMW_EPSILON"
             echo "- AdamW weight decay: $ADAMW_WEIGHT_DECAY"
+            echo "- Mini-batch size: $MINI_BATCH_SIZE windows per update"
             echo "- Resume enabled: $RESUME"
             echo
             echo "### Trainer output"
             if [ -f training.log ]; then
-              grep -E '^(QUEEN Transformer|corpus_bytes=|training_bytes=|validation_bytes=|epoch=|training_complete=|checkpoint=)' training.log || true
+              grep -E '^(QUEEN Transformer|mini_batch_size=|corpus_bytes=|training_bytes=|validation_bytes=|epoch=|training_complete=|checkpoint=)' training.log || true
             else
               echo "Training did not produce a log."
             fi

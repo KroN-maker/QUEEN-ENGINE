@@ -12,6 +12,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -78,9 +79,13 @@ Metrics process_partition(const std::filesystem::path& corpus_path,
                           std::uint64_t begin,
                           std::uint64_t end,
                           std::uint32_t context_length,
+                          std::uint32_t batch_size,
                           StepFunction&& step) {
     if (begin >= end || end - begin < 2U) {
         throw std::runtime_error("QUEEN train/validation partition needs at least two bytes");
+    }
+    if (batch_size == 0U || batch_size > 128U) {
+        throw std::invalid_argument("QUEEN mini_batch_size must be in [1, 128]");
     }
 
     std::ifstream input(corpus_path, std::ios::binary);
@@ -96,6 +101,23 @@ Metrics process_partition(const std::filesystem::path& corpus_path,
         static_cast<std::uint64_t>(context_length) + 1U;
     Metrics metrics;
     std::uint64_t offset = begin;
+    std::uint64_t pending_tokens = 0;
+    std::vector<queen::neural::TrainingExample> batch;
+    batch.reserve(batch_size);
+
+    const auto flush_batch = [&]() {
+        if (batch.empty()) return;
+        const float loss = step(batch);
+        if (!std::isfinite(loss)) {
+            throw std::runtime_error("QUEEN encountered a non-finite batch loss");
+        }
+        metrics.weighted_loss +=
+            static_cast<double>(loss) * static_cast<double>(pending_tokens);
+        metrics.token_count += pending_tokens;
+        ++metrics.step_count;
+        batch.clear();
+        pending_tokens = 0;
+    };
 
     while (offset < end) {
         const std::uint64_t remaining = end - offset;
@@ -123,26 +145,26 @@ Metrics process_partition(const std::filesystem::path& corpus_path,
                 "QUEEN corpus contains NUL bytes; prepare plain UTF-8 text first");
         }
 
-        // The byte at the end of one window is the first input byte of the
-        // next window. This covers every adjacent-byte prediction exactly
-        // once while keeping each model call within context_length.
+        // Each window contains context_length next-byte examples (except the
+        // final shorter window). Batches stay bounded by mini_batch_size.
         const std::size_t example_count = bytes.size() - 1U;
-        std::vector<std::uint32_t> token_ids(example_count);
-        std::vector<std::uint32_t> targets(example_count);
+        queen::neural::TrainingExample example;
+        example.token_ids.resize(example_count);
+        example.targets.resize(example_count);
         for (std::size_t index = 0; index < example_count; ++index) {
-            token_ids[index] = bytes[index];
-            targets[index] = bytes[index + 1U];
+            example.token_ids[index] = bytes[index];
+            example.targets[index] = bytes[index + 1U];
         }
 
-        const float loss = step(token_ids, targets);
-        if (!std::isfinite(loss)) {
-            throw std::runtime_error("QUEEN encountered a non-finite corpus loss");
+        if (example_count > std::numeric_limits<std::uint64_t>::max() - pending_tokens) {
+            throw std::overflow_error("QUEEN pending batch token count overflow");
         }
+        pending_tokens += static_cast<std::uint64_t>(example_count);
+        batch.push_back(std::move(example));
 
-        metrics.weighted_loss +=
-            static_cast<double>(loss) * static_cast<double>(example_count);
-        metrics.token_count += static_cast<std::uint64_t>(example_count);
-        ++metrics.step_count;
+        if (batch.size() == batch_size) {
+            flush_batch();
+        }
 
         if (requested < window_bytes) {
             break;
@@ -150,6 +172,7 @@ Metrics process_partition(const std::filesystem::path& corpus_path,
         offset += static_cast<std::uint64_t>(context_length);
     }
 
+    flush_batch();
     if (metrics.token_count == 0) {
         throw std::runtime_error("QUEEN partition produced no next-token examples");
     }
@@ -160,10 +183,10 @@ void print_usage() {
     std::cerr
         << "Usage: queen_transformer_train <corpus.txt> <checkpoint.ckpt> "
            "[epochs] [learning_rate] [checkpoint_every_steps] "
-           "[beta1] [beta2] [epsilon] [weight_decay]\n"
+           "[beta1] [beta2] [epsilon] [weight_decay] [mini_batch_size]\n"
         << "Defaults: epochs=1, learning_rate=0.001, checkpoint_every_steps=1000, "
-           "beta1=0.9, beta2=0.999, epsilon=1e-8, weight_decay=0.01\n"
-        << "Uses clipped AdamW; optimizer moments are stored in the checkpoint.\n"
+           "beta1=0.9, beta2=0.999, epsilon=1e-8, weight_decay=0.01, mini_batch_size=4\n"
+        << "Uses token-weighted mini-batch AdamW; one optimizer update is applied per batch.\n"
         << "The final 10% of the corpus is held out for validation.\n"
         << "An existing checkpoint restores both model weights and AdamW state.\n";
 }
@@ -171,7 +194,7 @@ void print_usage() {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 3 || argc > 10) {
+    if (argc < 3 || argc > 11) {
         print_usage();
         return 2;
     }
@@ -202,6 +225,14 @@ int main(int argc, char** argv) {
             optimizer_config.weight_decay = parse_optimizer_float(
                 argv[9], "weight_decay", 0.0F, 1.0F, true, true);
         }
+
+        const std::uint64_t mini_batch_size_arg =
+            argc >= 11 ? parse_unsigned(argv[10], "mini_batch_size") : 4U;
+        if (mini_batch_size_arg == 0U || mini_batch_size_arg > 128U) {
+            throw std::invalid_argument("mini_batch_size must be in [1, 128]");
+        }
+        const auto mini_batch_size =
+            static_cast<std::uint32_t>(mini_batch_size_arg);
 
         if (epochs == 0 || epochs > 100000U) {
             throw std::invalid_argument("epochs must be in [1, 100000]");
@@ -259,6 +290,8 @@ int main(int argc, char** argv) {
                   << std::fixed << '\n'
                   << "weight_decay=" << optimizer_config.weight_decay << '\n'
                   << "optimizer_steps=" << model->optimizer_steps() << '\n'
+                  << "mini_batch_size=" << mini_batch_size << '\n'
+                  << "mini_batch_size=" << mini_batch_size << '\n'
                   << "corpus_bytes=" << file_size << '\n'
                   << "training_bytes=" << training_end << '\n'
                   << "validation_bytes=" << validation_size << '\n'
@@ -277,11 +310,10 @@ int main(int argc, char** argv) {
         for (std::uint64_t epoch = 1; epoch <= epochs; ++epoch) {
             const Metrics training = process_partition(
                 corpus_path, 0U, training_end, config.context_length,
-                [&](const std::vector<std::uint32_t>& inputs,
-                    const std::vector<std::uint32_t>& targets) {
+                mini_batch_size,
+                [&](const std::vector<queen::neural::TrainingExample>& batch) {
                     const auto result =
-                        model->train_step_adamw(
-                            inputs, targets, learning_rate, optimizer_config);
+                        model->train_batch_adamw(batch, learning_rate, optimizer_config);
 
                     if (checkpoint_every_steps != 0U &&
                         result.training_step % checkpoint_every_steps == 0U) {
@@ -294,9 +326,10 @@ int main(int argc, char** argv) {
 
             const Metrics validation = process_partition(
                 corpus_path, training_end, file_size, config.context_length,
-                [&](const std::vector<std::uint32_t>& inputs,
-                    const std::vector<std::uint32_t>& targets) {
-                    return model->evaluate_loss(inputs, targets);
+                1U,
+                [&](const std::vector<queen::neural::TrainingExample>& batch) {
+                    return model->evaluate_loss(
+                        batch.front().token_ids, batch.front().targets);
                 });
 
             // Always save at epoch boundaries, regardless of the interval.

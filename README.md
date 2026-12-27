@@ -10,7 +10,7 @@ QUEEN will not bundle or disguise GPT, Claude, Gemini, Qwen, Llama, or another p
 
 The repository contains an original decoder-only Transformer with a complete next-token forward and backward path. The model supports clipped SGD and decoupled AdamW updates, with global gradient clipping. AdamW moments, its step counter, and its fixed hyperparameters are stored in versioned checkpoint v2; the loader remains compatible with checkpoint v1 files that contain model weights only.
 
-QUEEN Transformer AdamW Trainer 2.0 reads UTF-8 byte corpora in context-sized windows, reserves the final 10% for validation, reports training and validation loss after each epoch, saves checkpoints periodically and at epoch boundaries, and restores both model weights and AdamW optimizer state. The corpus is streamed from disk; the complete file is not loaded into RAM by the trainer. Each context window currently causes one optimizer update; mini-batch gradient accumulation is still future work.
+QUEEN Transformer Mini-Batch Trainer 3.0 reads UTF-8 byte corpora in context-sized windows, reserves the final 10% for validation, reports training and validation loss after each epoch, saves checkpoints periodically and at epoch boundaries, and restores both model weights and AdamW optimizer state. It accumulates token-weighted gradients from up to 128 independent windows (default 4) and applies one clipped AdamW update per batch. The corpus is streamed from disk; the complete file is not loaded into RAM by the trainer.
 
 QUEEN also contains a separate trainable byte-level bigram baseline and explicit correction memory. The bigram model is a tiny next-byte statistical baseline, not a capable conversational AI. The Transformer is trainable from random initialization, but it has not yet been trained on a large, curated language corpus and must not be presented as a capable assistant.
 
@@ -23,9 +23,9 @@ Build with CMake and run:
 
 Then train or resume:
 
-    ./build/queen_transformer_train <corpus.txt> <weights.ckpt> [epochs] [learning_rate] [checkpoint_every_steps] [beta1] [beta2] [epsilon] [weight_decay]
+    ./build/queen_transformer_train <corpus.txt> <weights.ckpt> [epochs] [learning_rate] [checkpoint_every_steps] [beta1] [beta2] [epsilon] [weight_decay] [mini_batch_size]
 
-Defaults are 1 additional epoch, learning rate 0.001, checkpoint interval 1000 steps, beta1=0.9, beta2=0.999, epsilon=1e-8, and weight_decay=0.01. Use checkpoint_every_steps=0 to disable interval saves; a checkpoint is still written before training and after each epoch. When a checkpoint exists, the trainer restores its model weights and AdamW moments. The learning rate may change between runs; beta1, beta2, epsilon, and weight_decay must match the saved optimizer configuration.
+Defaults are 1 additional epoch, learning rate 0.001, checkpoint interval 1000 steps, beta1=0.9, beta2=0.999, epsilon=1e-8, and weight_decay=0.01, and mini_batch_size=4. Use checkpoint_every_steps=0 to disable interval saves; a checkpoint is still written before training and after each epoch. When a checkpoint exists, the trainer restores its model weights and AdamW moments. The learning rate may change between runs; beta1, beta2, epsilon, and weight_decay must match the saved optimizer configuration.
 
 The final 10% of the corpus is a contiguous validation holdout. The trainer reports token-weighted mean next-byte cross-entropy for the training and validation partitions. It does not silently mix validation bytes into training.
 
@@ -42,7 +42,7 @@ See [docs/QUEEN_CLOUD_TRAINER.md](docs/QUEEN_CLOUD_TRAINER.md) for phone-friendl
 - **QUEEN Core** — model lifecycle, configuration, and runtime orchestration.
 - **QUEEN Neural** — the original decoder-only Transformer architecture and inference.
 - **QUEEN Tokenizer** — a reversible UTF-8 byte tokenizer; a learned subword vocabulary remains future work.
-- **QUEEN Trainer** — full-model Transformer SGD and AdamW training, loss evaluation, streaming corpus handling, and optimizer-state checkpointing are implemented; mini-batch accumulation, data shuffling, exact interrupted-run cursor restoration, and corpus-scale quality evaluations remain future work.
+- **QUEEN Trainer** — full-model Transformer SGD and AdamW training, token-weighted mini-batch accumulation, loss evaluation, streaming corpus handling, and optimizer-state checkpointing are implemented; data shuffling, exact interrupted-run cursor restoration, and corpus-scale quality evaluations remain future work.
 - **QUEEN Memory** — conversation history and user-approved persistent facts, kept separate from learned weights.
 - **QUEEN Tools** — explicit tool interfaces for browser and application integrations.
 - **QUEEN Android** — a future mobile inference adapter for KRONIX.

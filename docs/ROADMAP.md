@@ -29,7 +29,8 @@
 - [x] Manually triggered GitHub Actions Cloud Trainer with corpus validation, checkpoint artifacts, and automatic restore from the latest successful run.
 - [x] Clipped AdamW updates with bias correction, decoupled weight decay, and model-wide gradient clipping.
 - [x] Versioned checkpoint v2 saves/restores AdamW moments and configuration while retaining v1 model-checkpoint compatibility.
-- [ ] Mini-batch gradient accumulation and larger effective batches.
+- [x] Token-weighted mini-batch gradient accumulation with one clipped AdamW update per batch and no discarded partial batch.
+
 - [ ] Save/restore exact corpus cursor and epoch state across interrupted runs.
 - [ ] Train and publish validation loss/perplexity curves on a documented corpus.
 

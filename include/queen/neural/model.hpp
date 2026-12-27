@@ -31,6 +31,13 @@ struct AdamWConfig {
     float weight_decay = 0.01F;
 };
 
+// One independent next-token training window. Batch gradients are weighted
+// by the number of target tokens in each example before the single update.
+struct TrainingExample {
+    std::vector<std::uint32_t> token_ids;
+    std::vector<std::uint32_t> targets;
+};
+
 // Decoder-only Transformer with a full next-token training path.
 // Parameters start from a reproducible random initialization; useful language
 // behavior requires training on a suitable, sufficiently large corpus.
@@ -71,6 +78,14 @@ public:
         float learning_rate,
         const AdamWConfig& optimizer_config = {});
 
+    // Accumulates token-weighted gradients for independent windows, applies
+    // global clipping once to the averaged batch gradient, and performs one
+    // AdamW update for the complete batch.
+    [[nodiscard]] ModelTrainingResult train_batch_adamw(
+        const std::vector<TrainingExample>& examples,
+        float learning_rate,
+        const AdamWConfig& optimizer_config = {});
+
     // Saves model configuration, every trainable Transformer parameter,
     // the completed training-step count, and AdamW optimizer state when active.
     // The loader remains compatible with legacy checkpoint version 1 files.
@@ -88,6 +103,11 @@ private:
     [[nodiscard]] ModelTrainingResult train_step_impl(
         const std::vector<std::uint32_t>& token_ids,
         const std::vector<std::uint32_t>& targets,
+        float learning_rate,
+        bool use_adamw,
+        const AdamWConfig& optimizer_config);
+    [[nodiscard]] ModelTrainingResult train_batch_impl(
+        const std::vector<TrainingExample>& examples,
         float learning_rate,
         bool use_adamw,
         const AdamWConfig& optimizer_config);
