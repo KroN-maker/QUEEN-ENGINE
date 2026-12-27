@@ -24,7 +24,7 @@ Only upload material you have the right to use for model training. Check its pro
 4. Tap **Run workflow** and select the branch containing your corpus (normally **main**).
 5. Enter the corpus path, for example **data/training_corpus.txt**.
 6. Choose the number of additional epochs, learning rate, AdamW settings, mini-batch size (1–128 windows per update), and max_updates_per_run. Set max_updates_per_run to 0 for an unrestricted run, or a positive number to end cleanly after that many batch updates and create a resumable checkpoint. Keep beta1, beta2, epsilon, and weight_decay unchanged when continuing from an existing checkpoint.
-7. Leave **Resume** enabled to continue from the latest successful QUEEN Cloud Trainer checkpoint, or disable it to start from random weights. Keep beta1, beta2, epsilon, and weight_decay unchanged when resuming; the learning rate may be adjusted.
+7. Leave **Resume** enabled to continue from the newest available QUEEN Cloud Trainer checkpoint artifact on the same branch, or disable it to start from random weights. Keep beta1, beta2, epsilon, and weight_decay unchanged when resuming; the learning rate may be adjusted.
 8. Start the workflow and open its run to follow the build and training logs.
 
 The initial suggested values are 1 epoch, a learning rate of 0.001, and mini-batch size 4. AdamW defaults are beta1=0.9, beta2=0.999, epsilon=1e-8, and weight_decay=0.01. These are starting settings, not a promise of good model quality. Compare both training and validation loss before changing them.
@@ -36,7 +36,7 @@ After each completed mini-batch the C++ trainer atomically saves weights, AdamW 
 - **queen_transformer.ckpt** — the model checkpoint;
 - **training.log** — the trainer output and loss metrics.
 
-With **Resume** enabled, the next run searches recent QUEEN Cloud Trainer runs on the **same branch** for the newest available checkpoint artifact, downloads it, and continues from its exact epoch and corpus byte cursor. If no earlier successful run exists, training starts from fresh random weights. If a previous successful run exists but its checkpoint cannot be downloaded, the workflow stops rather than silently discarding that checkpoint.
+With **Resume** enabled, the next run searches recent QUEEN Cloud Trainer runs on the **same branch** for the newest available checkpoint artifact, downloads it, and continues from its exact epoch and corpus byte cursor. If no earlier QUEEN Cloud Trainer run exists, training starts from fresh random weights. If earlier runs exist but none of their checkpoint artifacts can be downloaded, the workflow stops rather than silently discarding prior training.
 
 Artifacts are retained for 30 days by this workflow. Download and keep a copy of important checkpoints if you need long-term storage. A run whose artifact has expired cannot be used for automatic resume.
 
@@ -50,4 +50,4 @@ This workflow uses a GitHub-hosted CPU runner, not your Redmi phone. The job has
 
 ## 5. Current training limitations
 
-The current trainer uses clipped AdamW with bias-corrected first/second moments and decoupled weight decay. Optimizer moments, optimizer step count, and beta1/beta2/epsilon/weight_decay are saved in checkpoint v2; v1 checkpoints remain loadable. The learning rate may be changed between runs, but the other AdamW settings must match the saved state. The trainer accumulates token-weighted gradients from the selected number of context windows and performs one AdamW update per batch. It still uses sequential windows and does not yet support data shuffling or large-scale held-out quality evaluation. The cloud workflow makes existing training accessible from a phone; it does not remove these model/trainer limitations.
+The current trainer uses clipped AdamW with bias-corrected first/second moments and decoupled weight decay. Optimizer moments, optimizer step count, beta1/beta2/epsilon/weight_decay, and exact trainer progress are stored in checkpoint v3; v1 and v2 checkpoints remain loadable. The learning rate may be changed between runs, but the other AdamW settings must match the saved state. The trainer accumulates token-weighted gradients from the selected number of context windows and performs one AdamW update per batch. It still uses sequential windows and does not yet support data shuffling or large-scale held-out quality evaluation. The cloud workflow makes existing training accessible from a phone; it does not remove these model/trainer limitations.
