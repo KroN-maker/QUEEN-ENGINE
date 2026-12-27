@@ -28,7 +28,7 @@ jobs:
 
       - name: Validate manifest path
         env:
-          MANIFEST_PATH: \${{ inputs.manifest_path }}
+          MANIFEST_PATH: ${{ inputs.manifest_path }}
         run: |
           python3 - <<'PY'
           import os
@@ -47,8 +47,8 @@ jobs:
 
       - name: Prepare deterministic train and validation partitions
         env:
-          MANIFEST_PATH: \${{ inputs.manifest_path }}
-          MAX_DOCUMENT_MIB: \${{ inputs.max_document_mib }}
+          MANIFEST_PATH: ${{ inputs.manifest_path }}
+          MAX_DOCUMENT_MIB: ${{ inputs.max_document_mib }}
         run: |
           set -euo pipefail
           python3 tools/queen_knowledge_pipeline.py \
