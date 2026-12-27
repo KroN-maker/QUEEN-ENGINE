@@ -71,8 +71,9 @@ public:
         float learning_rate,
         const AdamWConfig& optimizer_config = {});
 
-    // Saves model configuration, every trainable Transformer parameter, and
-    // the completed training-step count in a versioned binary checkpoint.
+    // Saves model configuration, every trainable Transformer parameter,
+    // the completed training-step count, and AdamW optimizer state when active.
+    // The loader remains compatible with legacy checkpoint version 1 files.
     // Writes to a temporary file before installing the completed checkpoint.
     void save(const std::filesystem::path& path) const;
 
