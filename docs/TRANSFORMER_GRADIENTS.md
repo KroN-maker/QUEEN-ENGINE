@@ -186,3 +186,12 @@ model and does not train this Transformer.
 2. Build the Transformer corpus trainer around the versioned checkpoint API.
 3. Prepare licensed, deduplicated training and validation corpora and measure
    held-out loss/perplexity.
+
+
+## Completed: first Transformer corpus trainer
+
+queen_transformer_train is a streaming command-line trainer for UTF-8 byte corpora. It reserves the last 10% of file bytes as a contiguous validation holdout and streams both partitions in windows of at most the model's configured context length plus one target byte. It does not load the complete corpus into memory.
+
+Each training window performs one complete Model::train_step; validation windows call Model::evaluate_loss without updating parameters. Per-epoch metrics are token-weighted mean next-byte cross-entropy. The trainer writes an initial checkpoint, saves after each configured number of training steps, and saves again at every epoch boundary. An existing checkpoint is loaded automatically, preserving all model weights and its training-step counter.
+
+The integration tests run one training invocation and then a second invocation against the same checkpoint to verify that the resume path remains usable. This is a first practical corpus pipeline, not yet a high-throughput distributed trainer: it uses sequential windows and the current clipped-SGD optimizer. A restarted run begins the selected corpus again from its beginning; exact corpus cursor/epoch resume metadata is a future improvement. The final 10% holdout is useful for basic loss monitoring, but it is not a substitute for a curated, independently sourced evaluation set.

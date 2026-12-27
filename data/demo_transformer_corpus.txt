@@ -1,0 +1,3 @@
+QUEEN learns from bytes. Checkpoints preserve weights. Validation measures next-byte loss and helps detect overfitting in training.
+QUEEN learns from bytes. Checkpoints preserve weights. Validation measures next-byte loss and helps detect overfitting in training.
+QUEEN learns from bytes. Checkpoints preserve weights. Validation measures next-byte loss and helps detect overfitting in training.
