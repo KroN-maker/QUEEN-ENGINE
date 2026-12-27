@@ -84,6 +84,98 @@ void add_row_in_place(std::vector<float>& target,
     }
 }
 
+void add_vector_in_place(std::vector<float>& target,
+                         const std::vector<float>& contribution) {
+    if (target.size() != contribution.size()) {
+        throw std::logic_error("QUEEN accumulated gradient vector shape mismatch");
+    }
+    for (std::size_t index = 0; index < target.size(); ++index) {
+        target[index] += contribution[index];
+    }
+}
+
+void add_matrix_in_place(Matrix& target, const Matrix& contribution) {
+    if (target.size() != contribution.size()) {
+        throw std::logic_error("QUEEN accumulated gradient matrix row mismatch");
+    }
+    for (std::size_t row = 0; row < target.size(); ++row) {
+        add_vector_in_place(target[row], contribution[row]);
+    }
+}
+
+void scale_vector_in_place(std::vector<float>& values, float scale) {
+    for (float& value : values) value *= scale;
+}
+
+void scale_matrix_in_place(Matrix& values, float scale) {
+    for (auto& row : values) scale_vector_in_place(row, scale);
+}
+
+void add_layer_parameter_gradients(
+    TransformerLayerBlockGradients& target,
+    const TransformerLayerBlockGradients& contribution) {
+    auto& attention = target.attention;
+    const auto& source_attention = contribution.attention;
+    add_vector_in_place(attention.norm_scale_gradients,
+                        source_attention.norm_scale_gradients);
+    add_matrix_in_place(attention.query_weight_gradients,
+                        source_attention.query_weight_gradients);
+    add_vector_in_place(attention.query_bias_gradients,
+                        source_attention.query_bias_gradients);
+    add_matrix_in_place(attention.key_weight_gradients,
+                        source_attention.key_weight_gradients);
+    add_vector_in_place(attention.key_bias_gradients,
+                        source_attention.key_bias_gradients);
+    add_matrix_in_place(attention.value_weight_gradients,
+                        source_attention.value_weight_gradients);
+    add_vector_in_place(attention.value_bias_gradients,
+                        source_attention.value_bias_gradients);
+    add_matrix_in_place(attention.output_weight_gradients,
+                        source_attention.output_weight_gradients);
+    add_vector_in_place(attention.output_bias_gradients,
+                        source_attention.output_bias_gradients);
+
+    auto& feed_forward = target.feed_forward;
+    const auto& source_feed_forward = contribution.feed_forward;
+    add_vector_in_place(feed_forward.norm_scale_gradients,
+                        source_feed_forward.norm_scale_gradients);
+    add_matrix_in_place(feed_forward.gate_weight_gradients,
+                        source_feed_forward.gate_weight_gradients);
+    add_vector_in_place(feed_forward.gate_bias_gradients,
+                        source_feed_forward.gate_bias_gradients);
+    add_matrix_in_place(feed_forward.up_weight_gradients,
+                        source_feed_forward.up_weight_gradients);
+    add_vector_in_place(feed_forward.up_bias_gradients,
+                        source_feed_forward.up_bias_gradients);
+    add_matrix_in_place(feed_forward.down_weight_gradients,
+                        source_feed_forward.down_weight_gradients);
+    add_vector_in_place(feed_forward.down_bias_gradients,
+                        source_feed_forward.down_bias_gradients);
+}
+
+void scale_layer_parameter_gradients(TransformerLayerBlockGradients& gradients,
+                                     float scale) {
+    auto& attention = gradients.attention;
+    scale_vector_in_place(attention.norm_scale_gradients, scale);
+    scale_matrix_in_place(attention.query_weight_gradients, scale);
+    scale_vector_in_place(attention.query_bias_gradients, scale);
+    scale_matrix_in_place(attention.key_weight_gradients, scale);
+    scale_vector_in_place(attention.key_bias_gradients, scale);
+    scale_matrix_in_place(attention.value_weight_gradients, scale);
+    scale_vector_in_place(attention.value_bias_gradients, scale);
+    scale_matrix_in_place(attention.output_weight_gradients, scale);
+    scale_vector_in_place(attention.output_bias_gradients, scale);
+
+    auto& feed_forward = gradients.feed_forward;
+    scale_vector_in_place(feed_forward.norm_scale_gradients, scale);
+    scale_matrix_in_place(feed_forward.gate_weight_gradients, scale);
+    scale_vector_in_place(feed_forward.gate_bias_gradients, scale);
+    scale_matrix_in_place(feed_forward.up_weight_gradients, scale);
+    scale_vector_in_place(feed_forward.up_bias_gradients, scale);
+    scale_matrix_in_place(feed_forward.down_weight_gradients, scale);
+    scale_vector_in_place(feed_forward.down_bias_gradients, scale);
+}
+
 void add_layer_gradient_norm(const TransformerLayerBlockGradients& gradients,
                              double& sum) {
     const auto& attention = gradients.attention;
@@ -438,9 +530,26 @@ ModelTrainingResult Model::train_step_adamw(
     return train_step_impl(token_ids, targets, learning_rate, true, optimizer_config);
 }
 
+ModelTrainingResult Model::train_batch_adamw(
+    const std::vector<TrainingExample>& examples,
+    float learning_rate,
+    const AdamWConfig& optimizer_config) {
+    return train_batch_impl(examples, learning_rate, true, optimizer_config);
+}
+
 ModelTrainingResult Model::train_step_impl(
     const std::vector<std::uint32_t>& token_ids,
     const std::vector<std::uint32_t>& targets,
+    float learning_rate,
+    bool use_adamw,
+    const AdamWConfig& optimizer_config) {
+    const TrainingExample example{token_ids, targets};
+    return train_batch_impl(std::vector<TrainingExample>{example},
+                            learning_rate, use_adamw, optimizer_config);
+}
+
+ModelTrainingResult Model::train_batch_impl(
+    const std::vector<TrainingExample>& examples,
     float learning_rate,
     bool use_adamw,
     const AdamWConfig& optimizer_config) {
@@ -449,43 +558,115 @@ ModelTrainingResult Model::train_step_impl(
         throw std::invalid_argument(
             "QUEEN learning rate must be finite and in (0, 1]");
     }
+    if (examples.empty()) {
+        throw std::invalid_argument("QUEEN training batch must not be empty");
+    }
     if (use_adamw) validate_adamw_config(optimizer_config);
-
-    const auto cache = impl_->run(config_, token_ids);
-    const auto objective = causal_cross_entropy(cache.logits, targets);
-    const auto tied_gradients = tied_output_projection_backward(
-        cache.normalized_hidden, impl_->token_embeddings,
-        objective.logit_gradients);
-    const auto final_norm_gradients = rms_norm_backward(
-        cache.final_norm_inputs, impl_->final_norm,
-        tied_gradients.hidden_gradients);
-
-    Matrix hidden_gradients = final_norm_gradients.input_gradients;
-    std::vector<TransformerLayerBlockGradients> layer_gradients(
-        impl_->layers.size());
-
-    for (std::size_t reverse = impl_->layers.size(); reverse > 0; --reverse) {
-        const std::size_t index = reverse - 1U;
-        layer_gradients[index] = transformer_layer_block_backward(
-            cache.layer_caches[index], impl_->layers[index], hidden_gradients);
-        hidden_gradients = layer_gradients[index].input_gradients;
+    if (!use_adamw && examples.size() != 1U) {
+        throw std::invalid_argument("QUEEN SGD currently accepts one example per update");
+    }
+    if (impl_->training_step_count == std::numeric_limits<std::uint64_t>::max()) {
+        throw std::overflow_error("QUEEN training-step counter overflow");
     }
 
-    Matrix token_embedding_gradients = tied_gradients.embedding_gradients;
+    Matrix token_embedding_gradients(
+        impl_->token_embeddings.size(),
+        std::vector<float>(config_.embedding_dim, 0.0F));
     Matrix position_embedding_gradients(
         impl_->position_embeddings.size(),
         std::vector<float>(config_.embedding_dim, 0.0F));
-    for (std::size_t position = 0; position < token_ids.size(); ++position) {
-        add_row_in_place(token_embedding_gradients[token_ids[position]],
-                         hidden_gradients[position]);
-        add_row_in_place(position_embedding_gradients[position],
-                         hidden_gradients[position]);
+    std::vector<float> final_norm_gradients(
+        impl_->final_norm.size(), 0.0F);
+    std::vector<TransformerLayerBlockGradients> layer_gradients(
+        impl_->layers.size());
+
+    double weighted_loss_sum = 0.0;
+    std::uint64_t total_tokens = 0;
+    bool first_example = true;
+
+    for (const auto& example : examples) {
+        if (example.token_ids.empty() ||
+            example.token_ids.size() != example.targets.size()) {
+            throw std::invalid_argument(
+                "QUEEN batch examples require matching non-empty inputs and targets");
+        }
+        const std::uint64_t example_tokens =
+            static_cast<std::uint64_t>(example.token_ids.size());
+        if (example_tokens > std::numeric_limits<std::uint64_t>::max() - total_tokens) {
+            throw std::overflow_error("QUEEN batch token count overflow");
+        }
+
+        const auto cache = impl_->run(config_, example.token_ids);
+        auto objective = causal_cross_entropy(cache.logits, example.targets);
+        weighted_loss_sum +=
+            static_cast<double>(objective.mean_loss) *
+            static_cast<double>(example_tokens);
+
+        // causal_cross_entropy returns the derivative of a per-example mean.
+        // Scale each logit derivative by its token count so the accumulated
+        // parameter gradients represent a token-weighted sum across the batch.
+        const float token_scale = static_cast<float>(example_tokens);
+        for (auto& row : objective.logit_gradients) {
+            scale_vector_in_place(row, token_scale);
+        }
+
+        const auto tied_gradients = tied_output_projection_backward(
+            cache.normalized_hidden, impl_->token_embeddings,
+            objective.logit_gradients);
+        const auto final_norm_result = rms_norm_backward(
+            cache.final_norm_inputs, impl_->final_norm,
+            tied_gradients.hidden_gradients);
+
+        Matrix hidden_gradients = final_norm_result.input_gradients;
+        std::vector<TransformerLayerBlockGradients> example_layer_gradients(
+            impl_->layers.size());
+
+        for (std::size_t reverse = impl_->layers.size(); reverse > 0; --reverse) {
+            const std::size_t index = reverse - 1U;
+            example_layer_gradients[index] = transformer_layer_block_backward(
+                cache.layer_caches[index], impl_->layers[index], hidden_gradients);
+            hidden_gradients = example_layer_gradients[index].input_gradients;
+        }
+
+        add_matrix_in_place(token_embedding_gradients,
+                            tied_gradients.embedding_gradients);
+        for (std::size_t position = 0; position < example.token_ids.size(); ++position) {
+            add_row_in_place(token_embedding_gradients[example.token_ids[position]],
+                             hidden_gradients[position]);
+            add_row_in_place(position_embedding_gradients[position],
+                             hidden_gradients[position]);
+        }
+        add_vector_in_place(final_norm_gradients,
+                            final_norm_result.scale_gradients);
+
+        if (first_example) {
+            layer_gradients = std::move(example_layer_gradients);
+            first_example = false;
+        } else {
+            for (std::size_t index = 0; index < layer_gradients.size(); ++index) {
+                add_layer_parameter_gradients(layer_gradients[index],
+                                              example_layer_gradients[index]);
+            }
+        }
+
+        total_tokens += example_tokens;
+    }
+
+    if (total_tokens == 0U) {
+        throw std::logic_error("QUEEN training batch contains no target tokens");
+    }
+    const float inverse_total_tokens = 1.0F / static_cast<float>(total_tokens);
+    scale_matrix_in_place(token_embedding_gradients, inverse_total_tokens);
+    scale_matrix_in_place(position_embedding_gradients, inverse_total_tokens);
+    scale_vector_in_place(final_norm_gradients, inverse_total_tokens);
+    for (auto& gradients : layer_gradients) {
+        scale_layer_parameter_gradients(gradients, inverse_total_tokens);
     }
 
     double squared_norm = 0.0;
     add_squared_norm(token_embedding_gradients, squared_norm);
     add_squared_norm(position_embedding_gradients, squared_norm);
-    add_squared_norm(final_norm_gradients.scale_gradients, squared_norm);
+    add_squared_norm(final_norm_gradients, squared_norm);
     for (const auto& gradients : layer_gradients) {
         add_layer_gradient_norm(gradients, squared_norm);
     }
@@ -509,8 +690,7 @@ ModelTrainingResult Model::train_step_impl(
                           effective_rate);
         update_parameters(impl_->position_embeddings, position_embedding_gradients,
                           effective_rate);
-        update_parameters(impl_->final_norm,
-                          final_norm_gradients.scale_gradients, effective_rate);
+        update_parameters(impl_->final_norm, final_norm_gradients, effective_rate);
         for (std::size_t index = 0; index < impl_->layers.size(); ++index) {
             apply_layer_update(impl_->layers[index], layer_gradients[index],
                                effective_rate);
@@ -530,7 +710,7 @@ ModelTrainingResult Model::train_step_impl(
         add_matrix_views(views, impl_->position_embeddings,
                          position_embedding_gradients, true);
         add_parameter_view(views, impl_->final_norm,
-                           final_norm_gradients.scale_gradients, false);
+                           final_norm_gradients, false);
 
         for (std::size_t index = 0; index < impl_->layers.size(); ++index) {
             auto& layer = impl_->layers[index];
@@ -596,7 +776,11 @@ ModelTrainingResult Model::train_step_impl(
     }
 
     ++impl_->training_step_count;
-    return {objective.mean_loss, gradient_norm, impl_->training_step_count};
+    return {
+        static_cast<float>(weighted_loss_sum / static_cast<double>(total_tokens)),
+        gradient_norm,
+        impl_->training_step_count
+    };
 }
 
 std::uint64_t Model::training_steps() const noexcept {
