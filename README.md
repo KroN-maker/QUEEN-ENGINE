@@ -31,6 +31,12 @@ The final 10% of the corpus is a contiguous validation holdout. The trainer repo
 
 Use tools/prepare_corpus.py for smaller corpora when exact-line deduplication and a provenance manifest are useful. That preparation tool is not a license checker, and it currently reads the source file into memory. For very large corpora, prepare and verify the source separately before passing the resulting UTF-8 text file to the streaming trainer. Check data rights and provenance before training.
 
+## Cloud training from GitHub
+
+The **QUEEN Cloud Trainer** workflow can build and run the C++ trainer on a GitHub-hosted runner directly from the Actions tab, including on a phone. It accepts a committed UTF-8 corpus path, epoch count, learning rate, checkpoint interval, and resume option. Successful runs publish a downloadable checkpoint artifact and the next run can restore the latest successful checkpoint.
+
+See [docs/QUEEN_CLOUD_TRAINER.md](docs/QUEEN_CLOUD_TRAINER.md) for phone-friendly setup steps, artifact retention, and resume limitations. The workflow does not provide training data: a suitable corpus must be added to the repository, and its rights and provenance must be checked before training.
+
 ## Planned components
 
 - **QUEEN Core** — model lifecycle, configuration, and runtime orchestration.
