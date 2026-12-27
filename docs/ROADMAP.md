@@ -27,7 +27,9 @@
 - [x] End-to-end Transformer SGD update with gradient clipping and a loss-decrease test.
 - [x] Streaming Transformer corpus trainer with epoch loop, holdout validation, interval checkpoints, and resume-from-weights.
 - [x] Manually triggered GitHub Actions Cloud Trainer with corpus validation, checkpoint artifacts, and automatic restore from the latest successful run.
-- [ ] Mini-batch accumulation and AdamW (including optimizer-state checkpointing).
+- [x] Clipped AdamW updates with bias correction, decoupled weight decay, and model-wide gradient clipping.
+- [x] Versioned checkpoint v2 saves/restores AdamW moments and configuration while retaining v1 model-checkpoint compatibility.
+- [ ] Mini-batch gradient accumulation and larger effective batches.
 - [ ] Save/restore exact corpus cursor and epoch state across interrupted runs.
 - [ ] Train and publish validation loss/perplexity curves on a documented corpus.
 
