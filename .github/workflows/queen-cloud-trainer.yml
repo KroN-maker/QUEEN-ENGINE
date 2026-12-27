@@ -3,11 +3,31 @@ name: QUEEN Cloud Trainer
 on:
   workflow_dispatch:
     inputs:
+      use_tatoeba_cc0:
+        description: "Use prepared English/Russian Tatoeba CC0 train and validation files"
+        required: true
+        default: true
+        type: boolean
       corpus_path:
-        description: "Path to a committed UTF-8 corpus inside the repository"
+        description: "Single corpus path when Tatoeba mode is disabled"
         required: true
         default: "data/training_corpus.txt"
         type: string
+      train_corpus_path:
+        description: "Prepared training file path"
+        required: true
+        default: "prepared-data/train.txt"
+        type: string
+      validation_corpus_path:
+        description: "Prepared validation file path"
+        required: true
+        default: "prepared-data/validation.txt"
+        type: string
+      publish_release:
+        description: "Publish only after a completed training run"
+        required: true
+        default: false
+        type: boolean
       epochs:
         description: "Additional passes over the training partition (1-100000)"
         required: true
@@ -60,7 +80,7 @@ on:
         type: boolean
 
 permissions:
-  contents: read
+  contents: write
   actions: read
 
 concurrency:
@@ -76,43 +96,52 @@ jobs:
       - name: Checkout selected branch
         uses: actions/checkout@v6
 
-      - name: Validate corpus path and UTF-8 data
+      - name: Download latest prepared Tatoeba CC0 artifact
+        if: ${{ inputs.use_tatoeba_cc0 }}
         env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run_id="$(gh run list --workflow queen-tatoeba-cc0.yml --branch "$GITHUB_REF_NAME" --limit 20 --json databaseId,conclusion --jq '[.[] | select(.conclusion == "success")][0].databaseId // empty')"
+          if [ -z "$run_id" ]; then
+            echo "::error::No successful Tatoeba CC0 preparation run exists on this branch. Run QUEEN Tatoeba CC0 Corpus Preparation first."
+            exit 1
+          fi
+          mkdir -p prepared-data
+          gh run download "$run_id" --name queen-tatoeba-cc0-prepared --dir prepared-data --repo "$GITHUB_REPOSITORY"
+          test -s "${{ inputs.train_corpus_path }}"
+          test -s "${{ inputs.validation_corpus_path }}"
+
+      - name: Validate selected corpus files and UTF-8 data
+        env:
+          USE_TATOEBA: ${{ inputs.use_tatoeba_cc0 }}
           CORPUS_PATH: ${{ inputs.corpus_path }}
+          TRAIN_PATH: ${{ inputs.train_corpus_path }}
+          VALIDATION_PATH: ${{ inputs.validation_corpus_path }}
         run: |
           python3 - <<'PY'
-          import codecs
-          import os
+          import codecs, os
           from pathlib import Path
-
-          raw_path = os.environ["CORPUS_PATH"]
-          relative = Path(raw_path)
-          if not raw_path or relative.is_absolute() or ".." in relative.parts:
-              raise SystemExit("corpus_path must be a relative path inside the repository and must not contain '..'")
-
           root = Path.cwd().resolve()
-          corpus = (root / relative).resolve(strict=True)
-          if not corpus.is_relative_to(root):
-              raise SystemExit("corpus_path resolves outside the checked-out repository")
-          if not corpus.is_file():
-              raise SystemExit(f"corpus_path is not a regular file: {raw_path}")
-
-          size = corpus.stat().st_size
-          if size < 20:
-              raise SystemExit("Corpus must contain at least 20 UTF-8 bytes")
-
-          decoder = codecs.getincrementaldecoder("utf-8")("strict")
-          with corpus.open("rb") as stream:
-              while True:
-                  chunk = stream.read(1024 * 1024)
-                  if not chunk:
-                      break
-                  if b"\x00" in chunk:
-                      raise SystemExit("Corpus contains NUL bytes; use plain UTF-8 text")
-                  decoder.decode(chunk)
-              decoder.decode(b"", final=True)
-
-          print(f"Validated corpus: {corpus.relative_to(root)} ({size} bytes)")
+          paths = [os.environ["TRAIN_PATH"], os.environ["VALIDATION_PATH"]] if os.environ["USE_TATOEBA"] == "true" else [os.environ["CORPUS_PATH"]]
+          for raw in paths:
+              relative = Path(raw)
+              if not raw or relative.is_absolute() or ".." in relative.parts:
+                  raise SystemExit(f"Invalid corpus path: {raw}")
+              corpus = (root / relative).resolve(strict=True)
+              if not corpus.is_relative_to(root) or not corpus.is_file():
+                  raise SystemExit(f"Corpus path is not a regular file inside repository: {raw}")
+              size = corpus.stat().st_size
+              if size < 2:
+                  raise SystemExit(f"Corpus is too small: {raw}")
+              decoder = codecs.getincrementaldecoder("utf-8")("strict")
+              with corpus.open("rb") as stream:
+                  while chunk := stream.read(1024 * 1024):
+                      if b"\\x00" in chunk:
+                          raise SystemExit(f"Corpus contains NUL bytes: {raw}")
+                      decoder.decode(chunk)
+                  decoder.decode(b"", final=True)
+              print(f"Validated {raw}: {size} bytes")
           PY
 
       - name: Configure QUEEN trainer
@@ -168,7 +197,10 @@ jobs:
 
       - name: Train QUEEN Transformer
         env:
+          USE_TATOEBA: ${{ inputs.use_tatoeba_cc0 }}
           CORPUS_PATH: ${{ inputs.corpus_path }}
+          TRAIN_PATH: ${{ inputs.train_corpus_path }}
+          VALIDATION_PATH: ${{ inputs.validation_corpus_path }}
           EPOCHS: ${{ inputs.epochs }}
           LEARNING_RATE: ${{ inputs.learning_rate }}
           CHECKPOINT_EVERY_STEPS: ${{ inputs.checkpoint_every_steps }}
@@ -180,22 +212,26 @@ jobs:
           MAX_UPDATES_PER_RUN: ${{ inputs.max_updates_per_run }}
         run: |
           set -euo pipefail
-          ./build/queen_transformer_train \
-            "$CORPUS_PATH" \
-            "weights/queen_transformer.ckpt" \
-            "$EPOCHS" \
-            "$LEARNING_RATE" \
-            "$CHECKPOINT_EVERY_STEPS" \
-            "$ADAMW_BETA1" \
-            "$ADAMW_BETA2" \
-            "$ADAMW_EPSILON" \
-            "$ADAMW_WEIGHT_DECAY" \
-            "$MINI_BATCH_SIZE" \
-            "$MAX_UPDATES_PER_RUN" | tee training.log
+          if [ "$USE_TATOEBA" = "true" ]; then
+            ./build/queen_transformer_train --separate \
+              "$TRAIN_PATH" "$VALIDATION_PATH" "weights/queen_transformer.ckpt" \
+              "$EPOCHS" "$LEARNING_RATE" "$CHECKPOINT_EVERY_STEPS" \
+              "$ADAMW_BETA1" "$ADAMW_BETA2" "$ADAMW_EPSILON" \
+              "$ADAMW_WEIGHT_DECAY" "$MINI_BATCH_SIZE" "$MAX_UPDATES_PER_RUN" | tee training.log
+          else
+            ./build/queen_transformer_train \
+              "$CORPUS_PATH" "weights/queen_transformer.ckpt" \
+              "$EPOCHS" "$LEARNING_RATE" "$CHECKPOINT_EVERY_STEPS" \
+              "$ADAMW_BETA1" "$ADAMW_BETA2" "$ADAMW_EPSILON" \
+              "$ADAMW_WEIGHT_DECAY" "$MINI_BATCH_SIZE" "$MAX_UPDATES_PER_RUN" | tee training.log
+          fi
 
       - name: Write training summary
         if: always()
         env:
+          USE_TATOEBA: ${{ inputs.use_tatoeba_cc0 }}
+          TRAIN_PATH: ${{ inputs.train_corpus_path }}
+          VALIDATION_PATH: ${{ inputs.validation_corpus_path }}
           CORPUS_PATH: ${{ inputs.corpus_path }}
           EPOCHS: ${{ inputs.epochs }}
           LEARNING_RATE: ${{ inputs.learning_rate }}
@@ -211,7 +247,12 @@ jobs:
           {
             echo "## QUEEN Cloud Trainer"
             echo
-            echo "- Corpus: $CORPUS_PATH"
+            if [ "$USE_TATOEBA" = "true" ]; then
+              echo "- Training corpus: $TRAIN_PATH"
+              echo "- Validation corpus: $VALIDATION_PATH (validation only)"
+            else
+              echo "- Corpus: $CORPUS_PATH (final 10% held out)"
+            fi
             echo "- Additional epochs: $EPOCHS"
             echo "- Learning rate: $LEARNING_RATE"
             echo "- Checkpoint interval: $CHECKPOINT_EVERY_STEPS steps"
@@ -225,7 +266,7 @@ jobs:
             echo
             echo "### Trainer output"
             if [ -f training.log ]; then
-              grep -E '^(QUEEN Transformer|mini_batch_size=|corpus_bytes=|training_bytes=|validation_bytes=|resume_epoch=|resume_offset=|epoch=|training_paused=|training_complete=|checkpoint=)' training.log || true
+              grep -E '^(QUEEN Transformer|partition_mode=|mini_batch_size=|corpus_bytes=|training_bytes=|validation_bytes=|resume_epoch=|resume_offset=|epoch=|training_paused=|training_complete=|checkpoint=)' training.log || true
             else
               echo "Training did not produce a log."
             fi
