@@ -51,3 +51,6 @@
 - [ ] Replace the temporary KRONIX inference adapter only after parity tests.
 
 **Reality check:** QUEEN has an original trainable Transformer, optimizer/checkpoint machinery, an exact-resume trainer, and a reproducible corpus-preparation pipeline. It remains an untrained research baseline until a suitable corpus is supplied, the prepared partitions are connected to the trainer, training is completed, and held-out language-quality evaluations demonstrate useful behavior. The byte-level bigram baseline is separate and is not conversational.
+
+- [x] Add an original, deterministic Russian mathematics curriculum generator for grades 1-10 to the cloud training corpus.
+- [ ] Run math-focused training and measure exact-answer accuracy on a separate held-out benchmark before publishing a model.
