@@ -51,6 +51,12 @@ int main() {
     const float expected_loss = original.evaluate_loss(inputs, targets);
     const auto expected_steps = original.training_steps();
 
+    const queen::neural::TrainingProgress expected_progress{
+        true, 0x123456789abcdef0ULL, 1024U, 900U,
+        config.context_length, 4U, 3U, 512U
+    };
+    original.set_training_progress(expected_progress);
+
     const auto directory = std::filesystem::temp_directory_path();
     const auto checkpoint_path = directory / "queen_transformer_roundtrip.ckpt";
     const auto corrupted_path = directory / "queen_transformer_corrupted.ckpt";
@@ -65,6 +71,15 @@ int main() {
 
     assert(same_config(restored.config(), config));
     assert(restored.training_steps() == expected_steps);
+    const auto& restored_progress = restored.training_progress();
+    assert(restored_progress.initialized);
+    assert(restored_progress.corpus_fingerprint == expected_progress.corpus_fingerprint);
+    assert(restored_progress.corpus_bytes == expected_progress.corpus_bytes);
+    assert(restored_progress.training_bytes == expected_progress.training_bytes);
+    assert(restored_progress.context_length == expected_progress.context_length);
+    assert(restored_progress.mini_batch_size == expected_progress.mini_batch_size);
+    assert(restored_progress.next_epoch == expected_progress.next_epoch);
+    assert(restored_progress.next_offset == expected_progress.next_offset);
     assert(restored.forward(inputs) == expected_logits);
     assert(restored.evaluate_loss(inputs, targets) == expected_loss);
 
