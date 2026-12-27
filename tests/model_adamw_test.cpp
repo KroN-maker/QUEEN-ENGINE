@@ -1,6 +1,7 @@
 #include "queen/neural/model.hpp"
 
 #include <cassert>
+#include <cstddef>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -62,11 +63,9 @@ int main() {
     const auto directory = std::filesystem::temp_directory_path();
     const auto checkpoint_path = directory / "queen_adamw_roundtrip.ckpt";
     const auto legacy_path = directory / "queen_adamw_legacy_v1.ckpt";
-    const auto mismatch_path = directory / "queen_adamw_mismatch.ckpt";
     std::error_code ignored;
     std::filesystem::remove(checkpoint_path, ignored);
     std::filesystem::remove(legacy_path, ignored);
-    std::filesystem::remove(mismatch_path, ignored);
 
     original.save(checkpoint_path);
     Model restored = Model::load(checkpoint_path);
