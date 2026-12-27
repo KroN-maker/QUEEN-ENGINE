@@ -6,7 +6,8 @@ file(MAKE_DIRECTORY "${WORK_DIR}")
 set(TRAIN "${WORK_DIR}/train.txt")
 set(VALIDATION "${WORK_DIR}/validation.txt")
 set(CHECKPOINT "${WORK_DIR}/queen.ckpt")
-file(WRITE "${TRAIN}" "This is a small training corpus for QUEEN. It contains enough bytes to create multiple context windows.\n")
+string(REPEAT "QUEEN training corpus sentence with enough bytes for multiple context windows. " 20 TRAIN_TEXT)
+file(WRITE "${TRAIN}" "${TRAIN_TEXT}")
 file(WRITE "${VALIDATION}" "This is a completely separate validation corpus. It must never update model weights.\n")
 
 execute_process(
