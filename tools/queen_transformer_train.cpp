@@ -420,6 +420,9 @@ int main(int argc, char** argv) {
                     }
                     model->set_training_progress(progress);
                     model->save(checkpoint_path);
+                    std::cout << "checkpoint_cursor_epoch=" << progress.next_epoch
+                              << " checkpoint_cursor_offset=" << progress.next_offset
+                              << '\n';
                     ++updates_this_run;
 
                     if (checkpoint_every_steps != 0U &&
