@@ -92,11 +92,29 @@ This is a standalone, fully differentiable attention residual block. It is not
 yet wired into `Model::forward`'s execution tape and does not update the
 model's Transformer parameters.
 
+## Completed: composed Transformer layer backward
+
+`neural::transformer_layer_block_forward` composes the causal attention
+residual block followed by the SwiGLU feed-forward residual block, preserving
+both forward caches in an owning layer cache.
+
+`neural::transformer_layer_block_backward` reverses that order: it first
+backpropagates through the feed-forward block, then passes the resulting
+gradient with respect to the attention output into the attention backward
+pass. It returns the input gradient and all attention and feed-forward
+parameter gradients.
+
+`queen_transformer_layer_block_gradient_test` compares every input, norm
+scale, projection weight, and projection bias gradient from the composed layer
+against central finite differences on a deterministic small Transformer layer.
+This verifies that the chain rule is correctly carried across the attention
+and FFN residual boundary, not just within each block independently.
+
 ## Integration status
 
-These primitives and the composed feed-forward block are independently
-testable, but are not yet wired into `Model::forward`'s execution tape and do
-not update Transformer parameters.
+The attention block, feed-forward block, and their composed Transformer
+layer now have independently tested backward paths. They are not yet wired
+into `Model::forward`'s execution tape and do not update Transformer parameters.
 
 ## Still not implemented
 
@@ -111,10 +129,10 @@ Transformer.
 
 ## Next engineering steps
 
-1. Compose the tested attention and feed-forward backward blocks through a
-   complete Transformer layer, with explicit cache ownership.
-2. Add backward propagation for positional embeddings and connect all layer
-   gradients to the output objective.
+1. Wire the composed layer into the actual model execution path and retain
+   per-layer caches for backward propagation.
+2. Add backward propagation for positional embeddings and the tied output
+   projection so gradients reach every model parameter.
 3. Build an end-to-end gradient check for a tiny deterministic Transformer.
 4. Only after the complete gradient check passes, introduce an optimizer and
    a controlled Transformer training step.
