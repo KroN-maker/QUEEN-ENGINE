@@ -183,8 +183,9 @@ class MainActivity : Activity() {
         val uri: Uri = data?.data ?: return
         try {
             val destination = File(filesDir, "queen-model.ckpt")
-            contentResolver.openInputStream(uri).use { source ->
-                requireNotNull(source) { "Не удалось открыть выбранный файл." }
+            val sourceStream = contentResolver.openInputStream(uri)
+                ?: error("Не удалось открыть выбранный файл.")
+            sourceStream.use { source ->
                 destination.outputStream().use { target -> source.copyTo(target) }
             }
             status.text = nativeLoadModel(destination.absolutePath)
