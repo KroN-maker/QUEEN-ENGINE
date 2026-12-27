@@ -44,14 +44,24 @@ against central finite differences.
 `queen_swiglu_gradient_test` checks every component in both branches against
 central finite differences.
 
+## Completed: residual addition backward primitive
+
+`neural::residual_add_backward` differentiates the residual merge
+`y = skip + branch`. Since both partial derivatives are the identity, it
+routes the upstream gradient unchanged to both the skip path and the residual
+branch. The primitive validates non-empty, rectangular, shape-compatible
+matrices. `queen_residual_gradient_test` checks both gradient paths against
+central finite differences.
+
 These are standalone mathematical primitives. They are not yet wired into
 `Model::forward`'s execution tape and do not update Transformer parameters.
 
 ## Still not implemented
 
-- Wiring linear, SwiGLU, and RMSNorm forward caches and backward calls into the Transformer.
-- Gradients for attention, causal attention softmax, residual paths, positional
-  embeddings, and complete model parameters.
+- Wiring linear, SwiGLU, RMSNorm, and residual forward caches and backward
+  calls into the Transformer.
+- Gradients for attention, causal attention softmax, positional embeddings,
+  and complete model parameters.
 - Optimizer integration or updates to Transformer weights.
 
 The Transformer remains randomly initialized and untrained. The existing
@@ -60,8 +70,8 @@ Transformer.
 
 ## Next engineering steps
 
-1. Add and finite-difference-check residual-path backward and compose it with
-   normalization and feed-forward blocks.
+1. Compose residual, normalization, and feed-forward backward blocks with
+   explicit intermediate gradients and cache ownership.
 2. Derive and check causal attention gradients, including masking and softmax.
 3. Compose the full backward pass and compare selected model-parameter
    gradients end-to-end on a tiny deterministic model.
