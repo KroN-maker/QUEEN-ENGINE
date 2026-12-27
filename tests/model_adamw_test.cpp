@@ -106,9 +106,11 @@ int main() {
     std::vector<char> bytes((std::istreambuf_iterator<char>(input)),
                             std::istreambuf_iterator<char>());
     assert(bytes.size() > 68U);
-    const std::size_t state_flag_offset = bytes.size() - 8U - 4U;
-    bytes.erase(bytes.begin() + static_cast<std::ptrdiff_t>(state_flag_offset),
-                bytes.begin() + static_cast<std::ptrdiff_t>(state_flag_offset + 4U));
+    // v3 appends a trainer-progress flag after the optimizer flag. A v1
+    // checkpoint contains neither four-byte section.
+    const std::size_t state_flags_offset = bytes.size() - 8U - 8U;
+    bytes.erase(bytes.begin() + static_cast<std::ptrdiff_t>(state_flags_offset),
+                bytes.begin() + static_cast<std::ptrdiff_t>(state_flags_offset + 8U));
     bytes[8] = 1;
     bytes[9] = 0;
     bytes[10] = 0;
