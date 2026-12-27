@@ -1,3 +1,4 @@
+// Third-attempt exam trigger: re-run the saved checkpoint checks without changing model weights.
 #include "queen/neural/model.hpp"
 
 #include <algorithm>
