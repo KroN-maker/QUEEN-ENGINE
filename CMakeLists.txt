@@ -126,5 +126,12 @@ if(QUEEN_BUILD_TESTS)
                 1 0.001 2 0.9 0.999 0.00000001 0.01 2)
         set_tests_properties(queen_transformer_train_resume_demo PROPERTIES
             DEPENDS queen_transformer_train_demo)
+
+        add_test(NAME queen_transformer_exact_resume_demo
+            COMMAND ${CMAKE_COMMAND}
+                -DTRAINER=$<TARGET_FILE:queen_transformer_train>
+                -DCORPUS=${CMAKE_CURRENT_SOURCE_DIR}/data/demo_transformer_corpus.txt
+                -DCHECKPOINT=${CMAKE_CURRENT_BINARY_DIR}/queen_exact_resume_demo.ckpt
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/queen_transformer_exact_resume_demo.cmake)
     endif()
 endif()
