@@ -28,6 +28,11 @@ on:
         required: true
         default: 4
         type: number
+      max_updates_per_run:
+        description: "Pause cleanly after this many optimizer updates; 0 means no limit"
+        required: true
+        default: 0
+        type: number
       beta1:
         description: "AdamW first-moment coefficient; keep unchanged when resuming"
         required: true
@@ -125,32 +130,35 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          previous_run_id="$(gh run list \
+          restored=false
+          previous_run_ids="$(gh run list \
             --workflow queen-cloud-trainer.yml \
             --branch "$GITHUB_REF_NAME" \
-            --status success \
-            --limit 1 \
+            --limit 20 \
             --json databaseId \
-            --jq '.[0].databaseId // empty')"
+            --jq '.[].databaseId')"
 
-          if [ -z "$previous_run_id" ]; then
-            echo "No previous successful QUEEN cloud training run; starting from fresh weights."
-            exit 0
+          while IFS= read -r previous_run_id; do
+            [ -n "$previous_run_id" ] || continue
+            [ "$previous_run_id" != "$GITHUB_RUN_ID" ] || continue
+            rm -rf previous-checkpoint
+            echo "Checking QUEEN checkpoint artifact from run $previous_run_id"
+            if gh run download "$previous_run_id" \
+              --name queen-checkpoint \
+              --dir previous-checkpoint \
+              --repo "$GITHUB_REPOSITORY"; then
+              if [ -s previous-checkpoint/queen_transformer.ckpt ]; then
+                cp previous-checkpoint/queen_transformer.ckpt weights/queen_transformer.ckpt
+                echo "Restored exact-resume checkpoint from run $previous_run_id."
+                restored=true
+                break
+              fi
+            fi
+          done <<< "$previous_run_ids"
+
+          if [ "$restored" != true ]; then
+            echo "No usable previous QUEEN checkpoint artifact was found; starting with fresh weights."
           fi
-
-          echo "Restoring checkpoint from successful workflow run $previous_run_id"
-          gh run download "$previous_run_id" \
-            --name queen-checkpoint \
-            --dir previous-checkpoint \
-            --repo "$GITHUB_REPOSITORY"
-
-          if [ ! -s previous-checkpoint/queen_transformer.ckpt ]; then
-            echo "::error::Previous successful run did not contain queen_transformer.ckpt; refusing to silently reset training."
-            exit 1
-          fi
-
-          cp previous-checkpoint/queen_transformer.ckpt weights/queen_transformer.ckpt
-          echo "Previous checkpoint restored."
 
       - name: Train QUEEN Transformer
         env:
@@ -163,6 +171,7 @@ jobs:
           ADAMW_EPSILON: ${{ inputs.epsilon }}
           ADAMW_WEIGHT_DECAY: ${{ inputs.weight_decay }}
           MINI_BATCH_SIZE: ${{ inputs.mini_batch_size }}
+          MAX_UPDATES_PER_RUN: ${{ inputs.max_updates_per_run }}
         run: |
           set -euo pipefail
           ./build/queen_transformer_train \
@@ -175,7 +184,8 @@ jobs:
             "$ADAMW_BETA2" \
             "$ADAMW_EPSILON" \
             "$ADAMW_WEIGHT_DECAY" \
-            "$MINI_BATCH_SIZE" | tee training.log
+            "$MINI_BATCH_SIZE" \
+            "$MAX_UPDATES_PER_RUN" | tee training.log
 
       - name: Write training summary
         if: always()
@@ -189,6 +199,7 @@ jobs:
           ADAMW_EPSILON: ${{ inputs.epsilon }}
           ADAMW_WEIGHT_DECAY: ${{ inputs.weight_decay }}
           MINI_BATCH_SIZE: ${{ inputs.mini_batch_size }}
+          MAX_UPDATES_PER_RUN: ${{ inputs.max_updates_per_run }}
           RESUME: ${{ inputs.resume }}
         run: |
           {
@@ -203,11 +214,12 @@ jobs:
             echo "- AdamW epsilon: $ADAMW_EPSILON"
             echo "- AdamW weight decay: $ADAMW_WEIGHT_DECAY"
             echo "- Mini-batch size: $MINI_BATCH_SIZE windows per update"
+            echo "- Maximum updates this run: $MAX_UPDATES_PER_RUN (0 = unlimited)"
             echo "- Resume enabled: $RESUME"
             echo
             echo "### Trainer output"
             if [ -f training.log ]; then
-              grep -E '^(QUEEN Transformer|mini_batch_size=|corpus_bytes=|training_bytes=|validation_bytes=|epoch=|training_complete=|checkpoint=)' training.log || true
+              grep -E '^(QUEEN Transformer|mini_batch_size=|corpus_bytes=|training_bytes=|validation_bytes=|resume_epoch=|resume_offset=|epoch=|training_paused=|training_complete=|checkpoint=)' training.log || true
             else
               echo "Training did not produce a log."
             fi
