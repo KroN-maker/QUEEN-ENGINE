@@ -248,3 +248,25 @@ jobs:
           path: artifact/*
           if-no-files-found: warn
           retention-days: 30
+
+      - name: Publish completed QUEEN model for KRONIX
+        if: ${{ inputs.publish_release && success() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! grep -q '^training_complete=true' training.log; then
+            echo "::error::The training run is not complete. A paused or incomplete checkpoint will not be published as a ready model."
+            exit 1
+          fi
+          if gh release view queen-model-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload queen-model-latest weights/queen_transformer.ckpt#queen-model.ckpt \
+              --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create queen-model-latest \
+              weights/queen_transformer.ckpt#queen-model.ckpt \
+              --title "QUEEN model · latest" \
+              --notes "Completed QUEEN Transformer checkpoint for in-app KRONIX download. Updated only by a completed training run." \
+              --repo "$GITHUB_REPOSITORY"
+          fi
+          echo "Published completed QUEEN checkpoint as queen-model.ckpt."
