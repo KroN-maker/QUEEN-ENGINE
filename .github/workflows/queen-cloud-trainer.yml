@@ -19,7 +19,7 @@ on:
         default: "0.001"
         type: string
       checkpoint_every_steps:
-        description: "Save interval in update steps; 0 disables interval saves"
+        description: "Print a periodic checkpoint status line; 0 disables these messages (every batch is still saved)"
         required: true
         default: 1000
         type: number
@@ -54,7 +54,7 @@ on:
         default: "0.01"
         type: string
       resume:
-        description: "Resume the latest successful QUEEN checkpoint when available"
+        description: "Resume the newest available QUEEN checkpoint artifact from this branch"
         required: true
         default: true
         type: boolean
@@ -124,13 +124,14 @@ jobs:
       - name: Prepare checkpoint directory
         run: mkdir -p weights
 
-      - name: Restore latest successful checkpoint
+      - name: Restore latest available checkpoint
         if: ${{ inputs.resume }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           restored=false
+          saw_previous=false
           previous_run_ids="$(gh run list \
             --workflow queen-cloud-trainer.yml \
             --branch "$GITHUB_REF_NAME" \
@@ -141,6 +142,7 @@ jobs:
           while IFS= read -r previous_run_id; do
             [ -n "$previous_run_id" ] || continue
             [ "$previous_run_id" != "$GITHUB_RUN_ID" ] || continue
+            saw_previous=true
             rm -rf previous-checkpoint
             echo "Checking QUEEN checkpoint artifact from run $previous_run_id"
             if gh run download "$previous_run_id" \
@@ -157,7 +159,11 @@ jobs:
           done <<< "$previous_run_ids"
 
           if [ "$restored" != true ]; then
-            echo "No usable previous QUEEN checkpoint artifact was found; starting with fresh weights."
+            if [ "$saw_previous" = true ]; then
+              echo "::error::Previous QUEEN training runs exist, but no retained checkpoint artifact could be restored. Refusing to silently reset training."
+              exit 1
+            fi
+            echo "No previous QUEEN training run exists; starting with fresh weights."
           fi
 
       - name: Train QUEEN Transformer
