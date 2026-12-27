@@ -25,8 +25,9 @@
 - [x] Tests that verify loss decreases and learned predictions survive reload.
 - [x] Full Transformer backpropagation through embeddings, RMSNorm, attention, SwiGLU, and residual paths.
 - [x] End-to-end Transformer SGD update with gradient clipping and a loss-decrease test.
+- [x] Streaming Transformer corpus trainer with epoch loop, holdout validation, interval checkpoints, and resume-from-weights.
 - [ ] Mini-batch accumulation and AdamW (including optimizer-state checkpointing).
-- [ ] Transformer corpus trainer, provenance manifest integration, and held-out evaluation.
+- [ ] Save/restore exact corpus cursor and epoch state across interrupted runs.
 - [ ] Train and publish validation loss/perplexity curves on a documented corpus.
 
 ## Milestone 4 — useful assistant behavior
@@ -41,4 +42,4 @@
 - [ ] Benchmark RAM, storage, latency, and thermal behavior on target phones.
 - [ ] Replace the temporary KRONIX inference adapter only after parity tests.
 
-**Reality check:** QUEEN now has a trainable Transformer and can persist its weights, but the model is still an untrained research baseline until it is trained on a suitable corpus and passes held-out language-quality evaluations. The byte-level bigram baseline is separate and is not conversational.
+**Reality check:** QUEEN now has a trainable Transformer, model checkpoints, and a streaming corpus-training executable. It remains an untrained research baseline until a suitable corpus is supplied, training is completed, and held-out language-quality evaluations demonstrate useful behavior. The byte-level bigram baseline is separate and is not conversational.
