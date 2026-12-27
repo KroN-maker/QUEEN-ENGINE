@@ -44,7 +44,7 @@ The v3 checkpoint stores a combined corpus fingerprint, training partition byte 
 
 ## 4. What the metrics mean
 
-At the end of each epoch the log reports token-weighted **train_loss** and **validation_loss**. A lower training loss by itself does not prove that QUEEN understands language or can hold a conversation. Validation loss should be tracked across runs, and the model still needs independent held-out evaluations and carefully curated instruction data.
+At the end of each completed epoch the log reports **train_loss_this_run**, **validation_loss**, and **validation_perplexity**. Training loss is explicitly scoped to the windows processed in the current run (important after an exact-resume pause); it must not be mistaken for a full-epoch aggregate when training resumed mid-epoch. Validation loss is token-weighted cross-entropy, and byte-level perplexity is calculated as **exp(validation_loss)** because the tokenizer currently represents UTF-8 as individual bytes. This is a byte-token metric, not word perplexity. Compare validation loss/perplexity across runs using the same validation corpus and tokenizer. A lower number alone does not prove that QUEEN understands language or can hold a conversation; independent held-out evaluations and carefully curated instruction data are still required.
 
 The training workflow prepares the Tatoeba corpus on the same GitHub-hosted runner before training; you do not need to launch the separate preparation workflow first. This workflow uses a GitHub-hosted CPU runner, not your Redmi phone. The job has a six-hour timeout. Large corpora and long training runs can consume substantial GitHub Actions time and storage.
 

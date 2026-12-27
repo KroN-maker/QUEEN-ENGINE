@@ -34,7 +34,8 @@
 - [x] Cloud Trainer can pause after a bounded number of updates and resume from a cleanly saved cursor.
 - [x] Knowledge Pipeline 5.0: explicit source/license manifest, streaming UTF-8 validation, Unicode NFC, exact document deduplication, deterministic document-level split, provenance index, hashes, and CI tests.
 - [x] Phone-friendly GitHub Actions workflow to prepare and download the separate train/validation data artifacts.
-- [ ] Integrate external document-level train and validation files into the C++ trainer and its exact-resume checkpoint.
+- [x] Integrate external train and validation files into the C++ trainer with exact-resume fingerprints for both partitions.
+- [x] Report token-weighted validation loss and byte-level validation perplexity; label resumed-run training loss scope clearly.
 - [ ] Train and publish validation loss/perplexity curves on a documented, rights-reviewed corpus.
 
 ## Milestone 4 — useful assistant behavior
