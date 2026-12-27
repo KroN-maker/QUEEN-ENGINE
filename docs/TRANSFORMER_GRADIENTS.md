@@ -21,12 +21,20 @@ component and every embedding component, then compares central finite
 differences of the composed cross-entropy objective with the analytical
 backward results.
 
-These are isolated mathematical components. They are not yet wired into
-`Model::forward` and do not update model parameters.
+## Completed: RMSNorm backward primitive
+
+`neural::rms_norm_backward` computes gradients with respect to the input
+matrix and the shared per-channel scale vector for row-wise RMSNorm. It
+accumulates scale gradients across rows and validates dimensions and epsilon.
+`queen_rms_norm_gradient_test` checks every input and scale derivative against
+central finite differences of a scalar objective built from the RMSNorm output.
+
+This is a standalone mathematical primitive. It is not yet wired into
+`Model::forward`'s execution tape and does not update Transformer parameters.
 
 ## Still not implemented
 
-- Backpropagation through final RMSNorm.
+- Wiring RMSNorm forward caches and backward calls into the Transformer.
 - Gradients for attention, causal attention softmax, SwiGLU, residual paths,
   layer projections, positional embeddings, and complete model parameters.
 - Optimizer integration or updates to Transformer weights.
@@ -37,8 +45,8 @@ Transformer.
 
 ## Next engineering steps
 
-1. Implement and finite-difference-check final RMSNorm backward.
-2. Add backward passes for SwiGLU and residual/linear components.
+1. Add and finite-difference-check linear and SwiGLU backward primitives.
+2. Add backward passes for residual paths and compose them with RMSNorm.
 3. Derive and check causal attention gradients, including masking and softmax.
 4. Compose the full backward pass and compare selected model-parameter
    gradients end-to-end on a tiny deterministic model.
