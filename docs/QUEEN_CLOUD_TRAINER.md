@@ -51,3 +51,19 @@ The training workflow prepares the Tatoeba corpus on the same GitHub-hosted runn
 ## 5. Current training limitations
 
 The current trainer supports separate train/validation files with exact-resume protection for both files, while preserving the legacy single-file 90/10 split. It uses clipped AdamW with bias-corrected first/second moments and decoupled weight decay. Optimizer moments, optimizer step count, beta1/beta2/epsilon/weight_decay, and exact trainer progress are stored in checkpoint v3; v1 and v2 checkpoints remain loadable. The learning rate may be changed between runs, but the other AdamW settings must match the saved state. The trainer accumulates token-weighted gradients from the selected number of context windows and performs one AdamW update per batch. It still uses sequential windows and does not yet support data shuffling or large-scale held-out quality evaluation. The cloud workflow makes existing training accessible from a phone; it does not remove these model/trainer limitations.
+
+
+## Russian mathematics curriculum (grades 1-10)
+
+When **Use Tatoeba CC0** is enabled, the workflow also generates a deterministic
+project-authored Russian mathematics curriculum before the knowledge pipeline runs.
+It includes worked examples and concise concept explanations covering counting,
+arithmetic, fractions, decimals, percentages, negative numbers, powers, linear
+equations, proportions, quadratic equations, functions, geometry, probability and
+introductory trigonometry. Examples are generated from exact integer relationships
+and are deduplicated and split at document level with the other sources. The generated
+curriculum is dedicated under CC0-1.0.
+
+This adds mathematics training material; it does not guarantee that the small
+Transformer will reliably solve arbitrary grade-10 problems. That must be measured
+with a separate held-out mathematics evaluation set after training.
