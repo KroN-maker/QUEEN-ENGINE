@@ -133,6 +133,131 @@ void apply_layer_update(TransformerLayerBlockParameters& parameters,
     update_parameters(feed_forward.down_bias, feed_forward_gradients.down_bias_gradients, rate);
 }
 
+struct ParameterGradientView {
+    std::vector<float>* parameters = nullptr;
+    const std::vector<float>* gradients = nullptr;
+    bool decay = false;
+};
+
+void add_parameter_view(std::vector<ParameterGradientView>& views,
+                        std::vector<float>& parameters,
+                        const std::vector<float>& gradients,
+                        bool decay) {
+    if (parameters.size() != gradients.size()) {
+        throw std::logic_error("QUEEN AdamW parameter/gradient shape mismatch");
+    }
+    views.push_back({&parameters, &gradients, decay});
+}
+
+void add_matrix_views(std::vector<ParameterGradientView>& views,
+                      Matrix& parameters,
+                      const Matrix& gradients,
+                      bool decay) {
+    if (parameters.size() != gradients.size()) {
+        throw std::logic_error("QUEEN AdamW matrix row mismatch");
+    }
+    for (std::size_t row = 0; row < parameters.size(); ++row) {
+        add_parameter_view(views, parameters[row], gradients[row], decay);
+    }
+}
+
+std::size_t parameter_view_size(
+    const std::vector<ParameterGradientView>& views) {
+    std::size_t total = 0;
+    for (const auto& view : views) {
+        if (view.parameters == nullptr || view.gradients == nullptr ||
+            view.parameters->size() != view.gradients->size() ||
+            view.parameters->size() > std::numeric_limits<std::size_t>::max() - total) {
+            throw std::logic_error("QUEEN AdamW parameter layout is invalid");
+        }
+        total += view.parameters->size();
+    }
+    return total;
+}
+
+void validate_adamw_config(const AdamWConfig& config) {
+    if (!std::isfinite(config.beta1) || config.beta1 < 0.0F ||
+        config.beta1 >= 1.0F ||
+        !std::isfinite(config.beta2) || config.beta2 < 0.0F ||
+        config.beta2 >= 1.0F ||
+        !std::isfinite(config.epsilon) || !(config.epsilon > 0.0F) ||
+        !std::isfinite(config.weight_decay) || config.weight_decay < 0.0F ||
+        config.weight_decay > 1.0F) {
+        throw std::invalid_argument(
+            "QUEEN AdamW requires beta1,beta2 in [0,1), epsilon > 0, and weight_decay in [0,1]");
+    }
+}
+
+bool same_adamw_config(const AdamWConfig& left, const AdamWConfig& right) {
+    return left.beta1 == right.beta1 &&
+           left.beta2 == right.beta2 &&
+           left.epsilon == right.epsilon &&
+           left.weight_decay == right.weight_decay;
+}
+
+void apply_adamw_update(
+    const std::vector<ParameterGradientView>& views,
+    std::vector<float>& first_moment,
+    std::vector<float>& second_moment,
+    std::uint64_t step,
+    float learning_rate,
+    float clipping_scale,
+    const AdamWConfig& config) {
+    const std::size_t count = parameter_view_size(views);
+    if (first_moment.size() != count || second_moment.size() != count) {
+        throw std::logic_error("QUEEN AdamW optimizer-state shape mismatch");
+    }
+
+    const double beta1_correction =
+        1.0 - std::pow(static_cast<double>(config.beta1),
+                       static_cast<double>(step));
+    const double beta2_correction =
+        1.0 - std::pow(static_cast<double>(config.beta2),
+                       static_cast<double>(step));
+    if (!(beta1_correction > 0.0) || !(beta2_correction > 0.0) ||
+        !std::isfinite(beta1_correction) || !std::isfinite(beta2_correction)) {
+        throw std::runtime_error("QUEEN AdamW bias correction is invalid");
+    }
+
+    const float inverse_beta1_correction =
+        static_cast<float>(1.0 / beta1_correction);
+    const float inverse_beta2_correction =
+        static_cast<float>(1.0 / beta2_correction);
+    std::size_t offset = 0;
+
+    for (const auto& view : views) {
+        auto& parameters = *view.parameters;
+        const auto& gradients = *view.gradients;
+        for (std::size_t index = 0; index < parameters.size(); ++index) {
+            const float gradient = gradients[index] * clipping_scale;
+            const float first = config.beta1 * first_moment[offset] +
+                (1.0F - config.beta1) * gradient;
+            const float second = config.beta2 * second_moment[offset] +
+                (1.0F - config.beta2) * gradient * gradient;
+            if (!std::isfinite(first) || !std::isfinite(second) || second < 0.0F) {
+                throw std::runtime_error("QUEEN AdamW produced a non-finite moment");
+            }
+
+            const float corrected_first = first * inverse_beta1_correction;
+            const float corrected_second = second * inverse_beta2_correction;
+            const float adaptive_update =
+                corrected_first / (std::sqrt(corrected_second) + config.epsilon);
+            const float decay_update =
+                view.decay ? config.weight_decay * parameters[index] : 0.0F;
+            const float updated = parameters[index] -
+                learning_rate * (adaptive_update + decay_update);
+            if (!std::isfinite(updated)) {
+                throw std::runtime_error("QUEEN AdamW produced a non-finite parameter");
+            }
+
+            first_moment[offset] = first;
+            second_moment[offset] = second;
+            parameters[index] = updated;
+            ++offset;
+        }
+    }
+}
+
 } // namespace
 
 struct Model::Impl {
@@ -149,6 +274,14 @@ struct Model::Impl {
     std::vector<TransformerLayerBlockParameters> layers;
     std::vector<float> final_norm;
     std::uint64_t training_step_count = 0;
+
+    // Flattened moments follow the same stable parameter traversal used by
+    // checkpoint serialization and train_step_impl.
+    std::vector<float> adamw_first_moment;
+    std::vector<float> adamw_second_moment;
+    std::uint64_t adamw_step_count = 0;
+    AdamWConfig adamw_config;
+    bool adamw_initialized = false;
 
     explicit Impl(const ModelConfig& config) {
         std::mt19937_64 rng(config.initialization_seed);
@@ -294,11 +427,29 @@ ModelTrainingResult Model::train_step(
     const std::vector<std::uint32_t>& token_ids,
     const std::vector<std::uint32_t>& targets,
     float learning_rate) {
+    return train_step_impl(token_ids, targets, learning_rate, false, AdamWConfig{});
+}
+
+ModelTrainingResult Model::train_step_adamw(
+    const std::vector<std::uint32_t>& token_ids,
+    const std::vector<std::uint32_t>& targets,
+    float learning_rate,
+    const AdamWConfig& optimizer_config) {
+    return train_step_impl(token_ids, targets, learning_rate, true, optimizer_config);
+}
+
+ModelTrainingResult Model::train_step_impl(
+    const std::vector<std::uint32_t>& token_ids,
+    const std::vector<std::uint32_t>& targets,
+    float learning_rate,
+    bool use_adamw,
+    const AdamWConfig& optimizer_config) {
     if (!(learning_rate > 0.0F) || !std::isfinite(learning_rate) ||
         learning_rate > 1.0F) {
         throw std::invalid_argument(
             "QUEEN learning rate must be finite and in (0, 1]");
     }
+    if (use_adamw) validate_adamw_config(optimizer_config);
 
     const auto cache = impl_->run(config_, token_ids);
     const auto objective = causal_cross_entropy(cache.logits, targets);
@@ -345,19 +496,103 @@ ModelTrainingResult Model::train_step(
     const float gradient_norm = static_cast<float>(norm);
     const float clipping_scale =
         norm > 1.0 ? static_cast<float>(1.0 / norm) : 1.0F;
-    const float effective_rate = learning_rate * clipping_scale;
 
-    // Apply the same clipped SGD rate to every parameter, including the
-    // shared token embeddings used by both input lookup and output logits.
-    update_parameters(impl_->token_embeddings, token_embedding_gradients,
-                      effective_rate);
-    update_parameters(impl_->position_embeddings, position_embedding_gradients,
-                      effective_rate);
-    update_parameters(impl_->final_norm,
-                      final_norm_gradients.scale_gradients, effective_rate);
-    for (std::size_t index = 0; index < impl_->layers.size(); ++index) {
-        apply_layer_update(impl_->layers[index], layer_gradients[index],
-                           effective_rate);
+    if (!use_adamw) {
+        // Switching back to plain SGD invalidates AdamW's accumulated moments.
+        impl_->adamw_first_moment.clear();
+        impl_->adamw_second_moment.clear();
+        impl_->adamw_step_count = 0;
+        impl_->adamw_initialized = false;
+
+        const float effective_rate = learning_rate * clipping_scale;
+        update_parameters(impl_->token_embeddings, token_embedding_gradients,
+                          effective_rate);
+        update_parameters(impl_->position_embeddings, position_embedding_gradients,
+                          effective_rate);
+        update_parameters(impl_->final_norm,
+                          final_norm_gradients.scale_gradients, effective_rate);
+        for (std::size_t index = 0; index < impl_->layers.size(); ++index) {
+            apply_layer_update(impl_->layers[index], layer_gradients[index],
+                               effective_rate);
+        }
+    } else {
+        if (impl_->adamw_initialized &&
+            !same_adamw_config(impl_->adamw_config, optimizer_config)) {
+            throw std::invalid_argument(
+                "QUEEN AdamW beta1, beta2, epsilon, and weight_decay must match the saved optimizer state");
+        }
+
+        std::vector<ParameterGradientView> views;
+        views.reserve(1U + impl_->position_embeddings.size() +
+                      1U + impl_->layers.size() * 18U);
+        add_matrix_views(views, impl_->token_embeddings,
+                         token_embedding_gradients, true);
+        add_matrix_views(views, impl_->position_embeddings,
+                         position_embedding_gradients, true);
+        add_parameter_view(views, impl_->final_norm,
+                           final_norm_gradients.scale_gradients, false);
+
+        for (std::size_t index = 0; index < impl_->layers.size(); ++index) {
+            auto& layer = impl_->layers[index];
+            const auto& gradients = layer_gradients[index];
+
+            auto& attention = layer.attention;
+            const auto& attention_gradients = gradients.attention;
+            add_parameter_view(views, attention.norm_scale,
+                               attention_gradients.norm_scale_gradients, false);
+            add_matrix_views(views, attention.query_weights,
+                             attention_gradients.query_weight_gradients, true);
+            add_parameter_view(views, attention.query_bias,
+                               attention_gradients.query_bias_gradients, false);
+            add_matrix_views(views, attention.key_weights,
+                             attention_gradients.key_weight_gradients, true);
+            add_parameter_view(views, attention.key_bias,
+                               attention_gradients.key_bias_gradients, false);
+            add_matrix_views(views, attention.value_weights,
+                             attention_gradients.value_weight_gradients, true);
+            add_parameter_view(views, attention.value_bias,
+                               attention_gradients.value_bias_gradients, false);
+            add_matrix_views(views, attention.output_weights,
+                             attention_gradients.output_weight_gradients, true);
+            add_parameter_view(views, attention.output_bias,
+                               attention_gradients.output_bias_gradients, false);
+
+            auto& feed_forward = layer.feed_forward;
+            const auto& feed_forward_gradients = gradients.feed_forward;
+            add_parameter_view(views, feed_forward.norm_scale,
+                               feed_forward_gradients.norm_scale_gradients, false);
+            add_matrix_views(views, feed_forward.gate_weights,
+                             feed_forward_gradients.gate_weight_gradients, true);
+            add_parameter_view(views, feed_forward.gate_bias,
+                               feed_forward_gradients.gate_bias_gradients, false);
+            add_matrix_views(views, feed_forward.up_weights,
+                             feed_forward_gradients.up_weight_gradients, true);
+            add_parameter_view(views, feed_forward.up_bias,
+                               feed_forward_gradients.up_bias_gradients, false);
+            add_matrix_views(views, feed_forward.down_weights,
+                             feed_forward_gradients.down_weight_gradients, true);
+            add_parameter_view(views, feed_forward.down_bias,
+                               feed_forward_gradients.down_bias_gradients, false);
+        }
+
+        const std::size_t count = parameter_view_size(views);
+        if (!impl_->adamw_initialized) {
+            impl_->adamw_first_moment.assign(count, 0.0F);
+            impl_->adamw_second_moment.assign(count, 0.0F);
+            impl_->adamw_step_count = 0;
+            impl_->adamw_config = optimizer_config;
+            impl_->adamw_initialized = true;
+        }
+        if (impl_->adamw_step_count == std::numeric_limits<std::uint64_t>::max()) {
+            throw std::overflow_error("QUEEN AdamW step counter overflow");
+        }
+
+        const std::uint64_t next_optimizer_step = impl_->adamw_step_count + 1U;
+        apply_adamw_update(views, impl_->adamw_first_moment,
+                           impl_->adamw_second_moment,
+                           next_optimizer_step, learning_rate,
+                           clipping_scale, impl_->adamw_config);
+        impl_->adamw_step_count = next_optimizer_step;
     }
 
     ++impl_->training_step_count;
@@ -366,6 +601,10 @@ ModelTrainingResult Model::train_step(
 
 std::uint64_t Model::training_steps() const noexcept {
     return impl_ ? impl_->training_step_count : 0U;
+}
+
+std::uint64_t Model::optimizer_steps() const noexcept {
+    return impl_ && impl_->adamw_initialized ? impl_->adamw_step_count : 0U;
 }
 
 #include "model_checkpoint.ipp"
