@@ -44,7 +44,6 @@ class MainActivity : Activity() {
 
     private val bg = Color.rgb(20, 20, 20)
     private val panel = Color.rgb(30, 30, 30)
-    private val panelRaised = Color.rgb( forty(), forty(), forty())
     private val accent = Color.rgb(16, 163, 127)
     private val primaryText = Color.rgb(236, 236, 236)
     private val secondaryText = Color.rgb(165, 165, 165)
@@ -263,6 +262,7 @@ class MainActivity : Activity() {
         val welcome = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
+            tag = "welcome"
             setPadding(dp(12), dp(42), dp(12), dp(42))
         }
         welcome.addView(label("KRONIX", 28f, primaryText, true).apply { gravity = Gravity.CENTER })
