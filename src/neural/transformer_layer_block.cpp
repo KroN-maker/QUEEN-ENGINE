@@ -35,7 +35,7 @@ TransformerLayerBlockGradients transformer_layer_block_backward(
                                  feed_forward_gradients.input_gradients);
 
     TransformerLayerBlockGradients result;
-    result.input_gradients = std::move(attention_gradients.input_gradients);
+    result.input_gradients = attention_gradients.input_gradients;
     result.attention = std::move(attention_gradients);
     result.feed_forward = std::move(feed_forward_gradients);
     return result;
