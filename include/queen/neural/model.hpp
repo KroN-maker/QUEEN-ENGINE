@@ -38,6 +38,20 @@ struct TrainingExample {
     std::vector<std::uint32_t> targets;
 };
 
+// Exact trainer cursor stored atomically with weights and optimizer moments.
+// The fingerprint is a non-cryptographic FNV-1a content identity for detecting
+// accidental corpus changes, not a security or licensing guarantee.
+struct TrainingProgress {
+    bool initialized = false;
+    std::uint64_t corpus_fingerprint = 0;
+    std::uint64_t corpus_bytes = 0;
+    std::uint64_t training_bytes = 0;
+    std::uint64_t context_length = 0;
+    std::uint64_t mini_batch_size = 0;
+    std::uint64_t next_epoch = 0;
+    std::uint64_t next_offset = 0;
+};
+
 // Decoder-only Transformer with a full next-token training path.
 // Parameters start from a reproducible random initialization; useful language
 // behavior requires training on a suitable, sufficiently large corpus.
@@ -91,6 +105,11 @@ public:
     // The loader remains compatible with legacy checkpoint version 1 files.
     // Writes to a temporary file before installing the completed checkpoint.
     void save(const std::filesystem::path& path) const;
+
+    // Trainer cursor is part of checkpoint v3 so model/optimizer/cursor commit
+    // in one atomic file replacement. Legacy v1/v2 checkpoints load without it.
+    [[nodiscard]] const TrainingProgress& training_progress() const noexcept;
+    void set_training_progress(const TrainingProgress& progress);
 
     // Loads a complete checkpoint. Invalid versions, shapes, non-finite
     // values, truncated files, trailing bytes, and checksum mismatches fail.
