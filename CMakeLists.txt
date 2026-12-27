@@ -136,5 +136,10 @@ if(QUEEN_BUILD_TESTS)
                 -DCORPUS=${CMAKE_CURRENT_SOURCE_DIR}/data/demo_transformer_corpus.txt
                 -DCHECKPOINT=${CMAKE_CURRENT_BINARY_DIR}/queen_exact_resume_demo.ckpt
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/queen_transformer_exact_resume_demo.cmake)
+        add_test(NAME queen_transformer_separate_validation_demo
+            COMMAND ${CMAKE_COMMAND}
+                -DTRAINER=$<TARGET_FILE:queen_transformer_train>
+                -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/queen_separate_validation_demo
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/queen_transformer_separate_validation_demo.cmake)
     endif()
 endif()
