@@ -1,4 +1,4 @@
-# QUEEN Transformer Mini-Batch Trainer 3.0
+# QUEEN Transformer Exact Resume Trainer 4.0
 
 ## Build
 
@@ -7,7 +7,7 @@
 
 ## Run
 
-    ./build/queen_transformer_train <corpus.txt> <checkpoint.ckpt> [epochs] [learning_rate] [checkpoint_every_steps] [beta1] [beta2] [epsilon] [weight_decay] [mini_batch_size]
+    ./build/queen_transformer_train <corpus.txt> <checkpoint.ckpt> [epochs] [learning_rate] [checkpoint_every_steps] [beta1] [beta2] [epsilon] [weight_decay] [mini_batch_size] [max_updates_per_run]
 
 Arguments:
 
@@ -15,14 +15,15 @@ Arguments:
 - **checkpoint.ckpt** — output checkpoint. If this file already exists, the model and any saved AdamW optimizer state are restored.
 - **epochs** — number of additional passes, default 1.
 - **learning_rate** — per-update AdamW learning rate in (0, 1], default 0.001. It can be changed between runs without resetting the moments.
-- **checkpoint_every_steps** — save interval in optimizer update steps, default 1000. Set to 0 to disable interval saves. An initial checkpoint and an end-of-epoch checkpoint are always written.
+- **checkpoint_every_steps** — retained as a periodic checkpoint log interval for CLI compatibility, default 1000. The checkpoint itself is now saved after every completed mini-batch, regardless of this value, so the exact cursor is never intentionally left behind the latest saved update.
 - **beta1** — first-moment coefficient in [0, 1), default 0.9.
 - **beta2** — second-moment coefficient in [0, 1), default 0.999.
 - **epsilon** — numerical-stability constant in (0, 1], default 1e-8.
 - **weight_decay** — decoupled weight-decay coefficient in [0, 1], default 0.01.
-- **mini_batch_size** — number of independent context windows accumulated before one optimizer update, from 1 to 128, default 4. A value of 1 reproduces single-window update behavior. A value of 4 accumulates gradients from four windows and makes one AdamW update.
+- **mini_batch_size** — number of independent context windows accumulated before one optimizer update, from 1 to 128, default 4. It must remain unchanged when resuming an exact cursor.
+- **max_updates_per_run** — maximum optimizer updates in this invocation, default 0 (unlimited). A positive value pauses successfully after a complete batch checkpoint, allowing another invocation to continue at the saved byte cursor.
 
-When resuming an AdamW checkpoint, beta1, beta2, epsilon, and weight_decay must match the values saved in that checkpoint. The trainer rejects a mismatch instead of silently reinterpreting existing moment estimates. The mini-batch size and learning rate can be changed between runs. To start from fresh weights and fresh optimizer state, use a new checkpoint path or remove the old checkpoint.
+When resuming an AdamW checkpoint, beta1, beta2, epsilon, and weight_decay must match the values saved in that checkpoint. The trainer rejects a mismatch instead of silently reinterpreting existing moment estimates. The learning rate can be changed between runs. The corpus bytes, context length, and mini-batch size must match the saved training progress, because changing any of them would invalidate the exact cursor. To start from fresh weights and fresh optimizer state, use a new checkpoint path or remove the old checkpoint.
 
 ## Mini-batch accumulation
 
@@ -37,6 +38,12 @@ Each training window contains at most context_length next-byte examples. Mini-ba
 The existing `Model::train_step` SGD and `Model::train_step_adamw` single-window APIs remain available. `Model::train_batch_adamw` performs one token-weighted accumulated update. Switching from AdamW to SGD clears the saved AdamW moments so stale optimizer state cannot be reused later.
 
 ## Checkpoint format and compatibility
+
+Checkpoint version 3 stores the following training-resume metadata in the same checksummed file as the model and optimizer:
+- corpus content fingerprint and byte size;
+- training partition size and context length;
+- mini-batch size;
+- next epoch index and next unread byte offset.
 
 Checkpoint version 2 stores:
 - model configuration and all Transformer weights;
@@ -63,6 +70,8 @@ At the end of each epoch the program prints:
 
 A falling training loss alone does not demonstrate general language ability. Compare validation loss across epochs and later evaluate on separate, curated tasks.
 
-## Resume behavior and current limitations
+## Exact resume behavior and current limitations
 
-A checkpoint restores model weights, model configuration, the total optimizer-update count, and AdamW moments/configuration when present. The trainer resumes from the restored weights but starts reading the chosen corpus from its beginning on each invocation; exact epoch and byte cursor persistence is planned. It uses sequential windows and a constant learning rate within each invocation. Data shuffling, learned tokenization beyond bytes, and exact interrupted-run cursor restoration remain future work.
+A v3 checkpoint restores model weights, model configuration, the total optimizer-update count, AdamW moments/configuration, corpus fingerprint, epoch, and exact next byte offset. Each completed mini-batch advances the cursor and atomically replaces the single checkpoint file. A process stopped between updates can therefore resume from the last fully saved batch; an update that had not yet been checkpointed is never represented as completed. A bounded run (`max_updates_per_run`) pauses only after such a complete batch.
+
+The trainer rejects a changed corpus, context length, or mini-batch size rather than silently applying a stale cursor. Legacy v1/v2 checkpoints load, but do not contain a cursor; the first v4 trainer run upgrades them by beginning at the start of the selected corpus. The corpus fingerprint uses FNV-1a as an accidental-change detector, not as a cryptographic integrity guarantee. The trainer still uses sequential windows, byte-level tokenization, and a constant learning rate within each invocation. Data shuffling, learned tokenization beyond bytes, and corpus-scale quality evaluations remain future work.
