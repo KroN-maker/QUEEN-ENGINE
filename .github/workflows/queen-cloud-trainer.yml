@@ -102,7 +102,7 @@ jobs:
           set -euo pipefail
           previous_run_id="$(gh run list \
             --workflow queen-cloud-trainer.yml \
-            --branch main \
+            --branch "$GITHUB_REF_NAME" \
             --status success \
             --limit 1 \
             --json databaseId \
@@ -168,13 +168,20 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload checkpoint and training log
+      - name: Prepare upload artifact
         if: always() && hashFiles('weights/queen_transformer.ckpt') != ''
+        run: |
+          mkdir -p artifact
+          cp weights/queen_transformer.ckpt artifact/queen_transformer.ckpt
+          if [ -f training.log ]; then
+            cp training.log artifact/training.log
+          fi
+
+      - name: Upload checkpoint and training log
+        if: always() && hashFiles('artifact/queen_transformer.ckpt') != ''
         uses: actions/upload-artifact@v6
         with:
           name: queen-checkpoint
-          path: |
-            weights/queen_transformer.ckpt
-            training.log
+          path: artifact/*
           if-no-files-found: warn
           retention-days: 30
