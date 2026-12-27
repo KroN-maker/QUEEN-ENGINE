@@ -455,14 +455,18 @@ int main(int argc, char** argv) {
                         return StepOutcome{model->evaluate_loss(batch.front().token_ids, batch.front().targets), true};
                     });
 
+            const double validation_loss = validation.metrics.mean_loss();
+            const double validation_perplexity = std::exp(validation_loss);
+
             std::cout << "epoch=" << (epoch_index + 1U);
             if (training.metrics.token_count != 0U) {
-                std::cout << " train_loss_remaining="
+                std::cout << " train_loss_this_run="
                           << training.metrics.mean_loss();
             } else {
-                std::cout << " train_loss_remaining=not_available";
+                std::cout << " train_loss_this_run=not_available";
             }
-            std::cout << " validation_loss=" << validation.metrics.mean_loss()
+            std::cout << " validation_loss=" << validation_loss
+                      << " validation_perplexity=" << validation_perplexity
                       << " train_tokens_this_run=" << training.metrics.token_count
                       << " validation_tokens=" << validation.metrics.token_count
                       << " train_steps_this_run=" << training.metrics.step_count
