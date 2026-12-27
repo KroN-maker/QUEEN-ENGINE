@@ -9,8 +9,8 @@
 - [x] Deterministic model configuration and seeded initialization.
 - [x] Original decoder-only Transformer forward pass.
 - [x] Forward shape, finite-logit, deterministic-seed, context-bound, token-bound, and causal-mask tests.
-- [ ] Tensor kernels with numerical gradient checks.
-- [ ] Transformer checkpoint format.
+- [x] Tensor primitives with numerical gradient checks.
+- [x] Versioned Transformer checkpoint format with complete weight save/load and round-trip tests.
 
 ## Milestone 2 — learning from feedback
 - [x] Explicit correction memory with local save/load.
@@ -21,12 +21,13 @@
 ## Milestone 3 — first actual training
 - [x] Trainable byte-level bigram baseline from random initialization.
 - [x] Stable softmax cross-entropy and exact SGD gradient.
-- [x] Training-step tracking and versioned checkpoint save/load.
+- [x] Training-step tracking and versioned checkpoint save/load for the bigram model.
 - [x] Tests that verify loss decreases and learned predictions survive reload.
-- [ ] Mini-batch accumulation and AdamW.
-- [ ] Corpus loader, provenance manifest, deduplication, and held-out split.
-- [ ] Train and publish validation loss/perplexity curves.
-- [ ] Backpropagate through Transformer embeddings, RMSNorm, attention, SwiGLU, and residual paths.
+- [x] Full Transformer backpropagation through embeddings, RMSNorm, attention, SwiGLU, and residual paths.
+- [x] End-to-end Transformer SGD update with gradient clipping and a loss-decrease test.
+- [ ] Mini-batch accumulation and AdamW (including optimizer-state checkpointing).
+- [ ] Transformer corpus trainer, provenance manifest integration, and held-out evaluation.
+- [ ] Train and publish validation loss/perplexity curves on a documented corpus.
 
 ## Milestone 4 — useful assistant behavior
 - [ ] Curated instruction examples with rights/provenance checks.
@@ -40,4 +41,4 @@
 - [ ] Benchmark RAM, storage, latency, and thermal behavior on target phones.
 - [ ] Replace the temporary KRONIX inference adapter only after parity tests.
 
-**Reality check:** the bigram baseline is trainable but not conversational. The Transformer forward pass is not yet trainable. QUEEN must pass gradient checks and train on a documented corpus before it can be described as a useful language model.
+**Reality check:** QUEEN now has a trainable Transformer and can persist its weights, but the model is still an untrained research baseline until it is trained on a suitable corpus and passes held-out language-quality evaluations. The byte-level bigram baseline is separate and is not conversational.
