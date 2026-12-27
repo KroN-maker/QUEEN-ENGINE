@@ -36,7 +36,7 @@ On completion, the workflow uploads an artifact named **queen-checkpoint** conta
 - **queen_transformer.ckpt** — the model checkpoint;
 - **training.log** — the trainer output and loss metrics.
 
-With **Resume** enabled, the next run searches for the latest successful QUEEN Cloud Trainer run on **main**, downloads its checkpoint, and continues training from those weights. If no earlier successful run exists, training starts from fresh random weights. If a previous successful run exists but its checkpoint cannot be downloaded, the workflow stops rather than silently discarding that checkpoint.
+With **Resume** enabled, the next run searches for the latest successful QUEEN Cloud Trainer run on the **same branch**, downloads its checkpoint, and continues training from those weights. If no earlier successful run exists, training starts from fresh random weights. If a previous successful run exists but its checkpoint cannot be downloaded, the workflow stops rather than silently discarding that checkpoint.
 
 Artifacts are retained for 30 days by this workflow. Download and keep a copy of important checkpoints if you need long-term storage. A run whose artifact has expired cannot be used for automatic resume.
 
