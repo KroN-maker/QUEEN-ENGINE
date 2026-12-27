@@ -8,9 +8,9 @@ QUEEN will not bundle or disguise GPT, Claude, Gemini, Qwen, Llama, or another p
 
 ## Current status
 
-The repository contains an original decoder-only Transformer with a complete next-token forward and backward path. The model supports clipped SGD and decoupled AdamW updates, with global gradient clipping. AdamW moments, its step counter, and its fixed hyperparameters are stored in versioned checkpoint v2; the loader remains compatible with checkpoint v1 files that contain model weights only.
+The repository contains an original decoder-only Transformer with a complete next-token forward and backward path. The model supports clipped SGD and decoupled AdamW updates, with global gradient clipping. AdamW moments, its step counter, and its fixed hyperparameters are stored in versioned checkpoint v2; checkpoint v3 additionally stores the exact training corpus identity, epoch, and next byte cursor in the same atomic file. The loader remains compatible with checkpoint v1 and v2 files.
 
-QUEEN Transformer Mini-Batch Trainer 3.0 reads UTF-8 byte corpora in context-sized windows, reserves the final 10% for validation, reports training and validation loss after each epoch, saves checkpoints periodically and at epoch boundaries, and restores both model weights and AdamW optimizer state. It accumulates token-weighted gradients from up to 128 independent windows (default 4) and applies one clipped AdamW update per batch. The corpus is streamed from disk; the complete file is not loaded into RAM by the trainer.
+QUEEN Transformer Exact Resume Trainer 4.0 reads UTF-8 byte corpora in context-sized windows, reserves the final 10% for validation, reports metrics after each completed epoch, and atomically saves model weights, AdamW state, and the next training cursor after every completed mini-batch. It accumulates token-weighted gradients from up to 128 independent windows (default 4) and applies one clipped AdamW update per batch. The corpus is streamed from disk; the complete file is not loaded into RAM by the trainer.
 
 QUEEN also contains a separate trainable byte-level bigram baseline and explicit correction memory. The bigram model is a tiny next-byte statistical baseline, not a capable conversational AI. The Transformer is trainable from random initialization, but it has not yet been trained on a large, curated language corpus and must not be presented as a capable assistant.
 
@@ -23,9 +23,9 @@ Build with CMake and run:
 
 Then train or resume:
 
-    ./build/queen_transformer_train <corpus.txt> <weights.ckpt> [epochs] [learning_rate] [checkpoint_every_steps] [beta1] [beta2] [epsilon] [weight_decay] [mini_batch_size]
+    ./build/queen_transformer_train <corpus.txt> <weights.ckpt> [epochs] [learning_rate] [checkpoint_every_steps] [beta1] [beta2] [epsilon] [weight_decay] [mini_batch_size] [max_updates_per_run]
 
-Defaults are 1 additional epoch, learning rate 0.001, checkpoint interval 1000 steps, beta1=0.9, beta2=0.999, epsilon=1e-8, and weight_decay=0.01, and mini_batch_size=4. Use checkpoint_every_steps=0 to disable interval saves; a checkpoint is still written before training and after each epoch. When a checkpoint exists, the trainer restores its model weights and AdamW moments. The learning rate may change between runs; beta1, beta2, epsilon, and weight_decay must match the saved optimizer configuration.
+Defaults are 1 additional epoch, learning rate 0.001, checkpoint interval 1000 steps, beta1=0.9, beta2=0.999, epsilon=1e-8, and weight_decay=0.01, and mini_batch_size=4. Use checkpoint_every_steps=0 to disable interval saves; a checkpoint is still written before training and after each epoch. When a checkpoint exists, the trainer restores its model weights, AdamW moments, epoch, and exact next corpus byte offset. The corpus content, context length, and mini-batch size must match the saved cursor; learning rate may change between runs, while beta1, beta2, epsilon, and weight_decay must match the saved optimizer configuration. Set max_updates_per_run to a positive number to pause cleanly after that many updates; 0 means unlimited.
 
 The final 10% of the corpus is a contiguous validation holdout. The trainer reports token-weighted mean next-byte cross-entropy for the training and validation partitions. It does not silently mix validation bytes into training.
 
@@ -33,7 +33,7 @@ Use tools/prepare_corpus.py for smaller corpora when exact-line deduplication an
 
 ## Cloud training from GitHub
 
-The **QUEEN Cloud Trainer** workflow can build and run the C++ trainer on a GitHub-hosted runner directly from the Actions tab, including on a phone. It accepts a committed UTF-8 corpus path, epoch count, learning rate, checkpoint interval, AdamW coefficients, weight decay, and resume option. Successful runs publish a downloadable checkpoint artifact and the next run can restore the latest successful checkpoint.
+The **QUEEN Cloud Trainer** workflow can build and run the C++ trainer on a GitHub-hosted runner directly from the Actions tab, including on a phone. It accepts a committed UTF-8 corpus path, epoch count, learning rate, checkpoint interval, AdamW coefficients, weight decay, and resume option. Runs publish a downloadable checkpoint artifact, including a cleanly paused training cursor; the next run can restore the newest available artifact from a recent run on the same branch.
 
 See [docs/QUEEN_CLOUD_TRAINER.md](docs/QUEEN_CLOUD_TRAINER.md) for phone-friendly setup steps, artifact retention, and resume limitations. The workflow does not provide training data: a suitable corpus must be added to the repository, and its rights and provenance must be checked before training.
 
