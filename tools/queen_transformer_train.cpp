@@ -53,6 +53,26 @@ float parse_learning_rate(const char* text) {
     return result;
 }
 
+float parse_optimizer_float(const char* text,
+                            const char* name,
+                            float minimum,
+                            float maximum,
+                            bool minimum_inclusive,
+                            bool maximum_inclusive) {
+    const std::string value(text);
+    std::size_t parsed = 0;
+    const float result = std::stof(value, &parsed);
+    const bool above_minimum =
+        minimum_inclusive ? result >= minimum : result > minimum;
+    const bool below_maximum =
+        maximum_inclusive ? result <= maximum : result < maximum;
+    if (parsed != value.size() || !std::isfinite(result) ||
+        !above_minimum || !below_maximum) {
+        throw std::invalid_argument(std::string(name) + " is outside its valid range");
+    }
+    return result;
+}
+
 template <typename StepFunction>
 Metrics process_partition(const std::filesystem::path& corpus_path,
                           std::uint64_t begin,
@@ -139,16 +159,19 @@ Metrics process_partition(const std::filesystem::path& corpus_path,
 void print_usage() {
     std::cerr
         << "Usage: queen_transformer_train <corpus.txt> <checkpoint.ckpt> "
-           "[epochs] [learning_rate] [checkpoint_every_steps]\n"
-        << "Defaults: epochs=1, learning_rate=0.01, checkpoint_every_steps=1000\n"
+           "[epochs] [learning_rate] [checkpoint_every_steps] "
+           "[beta1] [beta2] [epsilon] [weight_decay]\n"
+        << "Defaults: epochs=1, learning_rate=0.001, checkpoint_every_steps=1000, "
+           "beta1=0.9, beta2=0.999, epsilon=1e-8, weight_decay=0.01\n"
+        << "Uses clipped AdamW; optimizer moments are stored in the checkpoint.\n"
         << "The final 10% of the corpus is held out for validation.\n"
-        << "An existing checkpoint is loaded and training resumes from it.\n";
+        << "An existing checkpoint restores both model weights and AdamW state.\n";
 }
 
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 3 || argc > 6) {
+    if (argc < 3 || argc > 10) {
         print_usage();
         return 2;
     }
@@ -158,9 +181,27 @@ int main(int argc, char** argv) {
         const std::filesystem::path checkpoint_path(argv[2]);
         const std::uint64_t epochs = argc >= 4 ? parse_unsigned(argv[3], "epochs") : 1U;
         const float learning_rate =
-            argc >= 5 ? parse_learning_rate(argv[4]) : 0.01F;
+            argc >= 5 ? parse_learning_rate(argv[4]) : 0.001F;
         const std::uint64_t checkpoint_every_steps =
             argc >= 6 ? parse_unsigned(argv[5], "checkpoint_every_steps") : 1000U;
+
+        queen::neural::AdamWConfig optimizer_config;
+        if (argc >= 7) {
+            optimizer_config.beta1 = parse_optimizer_float(
+                argv[6], "beta1", 0.0F, 1.0F, true, false);
+        }
+        if (argc >= 8) {
+            optimizer_config.beta2 = parse_optimizer_float(
+                argv[7], "beta2", 0.0F, 1.0F, true, false);
+        }
+        if (argc >= 9) {
+            optimizer_config.epsilon = parse_optimizer_float(
+                argv[8], "epsilon", 0.0F, 1.0F, false, true);
+        }
+        if (argc >= 10) {
+            optimizer_config.weight_decay = parse_optimizer_float(
+                argv[9], "weight_decay", 0.0F, 1.0F, true, true);
+        }
 
         if (epochs == 0 || epochs > 100000U) {
             throw std::invalid_argument("epochs must be in [1, 100000]");
@@ -209,7 +250,13 @@ int main(int argc, char** argv) {
         }
 
         std::cout << std::fixed << std::setprecision(6)
-                  << "QUEEN Transformer Trainer 1.0\n"
+                  << "QUEEN Transformer AdamW Trainer 2.0\n"
+                  << "optimizer=AdamW\n"
+                  << "beta1=" << optimizer_config.beta1 << '\n'
+                  << "beta2=" << optimizer_config.beta2 << '\n'
+                  << "epsilon=" << optimizer_config.epsilon << '\n'
+                  << "weight_decay=" << optimizer_config.weight_decay << '\n'
+                  << "optimizer_steps=" << model->optimizer_steps() << '\n'
                   << "corpus_bytes=" << file_size << '\n'
                   << "training_bytes=" << training_end << '\n'
                   << "validation_bytes=" << validation_size << '\n'
@@ -231,7 +278,8 @@ int main(int argc, char** argv) {
                 [&](const std::vector<std::uint32_t>& inputs,
                     const std::vector<std::uint32_t>& targets) {
                     const auto result =
-                        model->train_step(inputs, targets, learning_rate);
+                        model->train_step_adamw(
+                            inputs, targets, learning_rate, optimizer_config);
 
                     if (checkpoint_every_steps != 0U &&
                         result.training_step % checkpoint_every_steps == 0U) {
