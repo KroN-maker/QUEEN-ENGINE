@@ -1,6 +1,7 @@
 #include "queen/neural/model.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <exception>
@@ -23,11 +24,17 @@ struct Metrics {
     std::uint64_t step_count = 0;
 
     [[nodiscard]] double mean_loss() const {
-        if (token_count == 0) {
-            throw std::runtime_error("QUEEN corpus partition contains no next-token examples");
+        if (token_count == 0U) {
+            throw std::runtime_error("QUEEN partition contains no next-token examples");
         }
         return weighted_loss / static_cast<double>(token_count);
     }
+};
+
+struct PartitionResult {
+    Metrics metrics;
+    std::uint64_t next_offset = 0;
+    bool completed = false;
 };
 
 std::uint64_t parse_unsigned(const char* text, const char* name) {
@@ -74,15 +81,43 @@ float parse_optimizer_float(const char* text,
     return result;
 }
 
+std::uint64_t fingerprint_corpus(const std::filesystem::path& path) {
+    // FNV-1a is used only as a lightweight content identity to detect an
+    // accidentally changed corpus. It is not a cryptographic hash.
+    constexpr std::uint64_t offset_basis = 14695981039346656037ULL;
+    constexpr std::uint64_t prime = 1099511628211ULL;
+    std::uint64_t hash = offset_basis;
+    std::array<char, 1024U * 1024U> buffer{};
+
+    std::ifstream input(path, std::ios::binary);
+    if (!input) {
+        throw std::runtime_error("QUEEN cannot open corpus for fingerprinting");
+    }
+    while (input) {
+        input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+        const std::streamsize count = input.gcount();
+        for (std::streamsize index = 0; index < count; ++index) {
+            hash ^= static_cast<unsigned char>(buffer[static_cast<std::size_t>(index)]);
+            hash *= prime;
+        }
+    }
+    if (!input.eof()) {
+        throw std::runtime_error("QUEEN failed while fingerprinting corpus");
+    }
+    return hash;
+}
+
 template <typename StepFunction>
-Metrics process_partition(const std::filesystem::path& corpus_path,
-                          std::uint64_t begin,
-                          std::uint64_t end,
-                          std::uint32_t context_length,
-                          std::uint32_t batch_size,
-                          StepFunction&& step) {
-    if (begin >= end || end - begin < 2U) {
-        throw std::runtime_error("QUEEN train/validation partition needs at least two bytes");
+PartitionResult process_partition(const std::filesystem::path& corpus_path,
+                                   std::uint64_t begin,
+                                   std::uint64_t end,
+                                   std::uint64_t start_offset,
+                                   std::uint32_t context_length,
+                                   std::uint32_t batch_size,
+                                   StepFunction&& step) {
+    if (begin > end || start_offset < begin || start_offset > end ||
+        end - begin < 2U) {
+        throw std::runtime_error("QUEEN corpus partition or resume cursor is invalid");
     }
     if (batch_size == 0U || batch_size > 128U) {
         throw std::invalid_argument("QUEEN mini_batch_size must be in [1, 128]");
@@ -99,31 +134,35 @@ Metrics process_partition(const std::filesystem::path& corpus_path,
 
     const std::uint64_t window_bytes =
         static_cast<std::uint64_t>(context_length) + 1U;
-    Metrics metrics;
-    std::uint64_t offset = begin;
-    std::uint64_t pending_tokens = 0;
+    PartitionResult result;
+    result.next_offset = start_offset;
+    std::uint64_t offset = start_offset;
+    std::uint64_t pending_tokens = 0U;
+    std::uint64_t batch_next_offset = start_offset;
     std::vector<queen::neural::TrainingExample> batch;
     batch.reserve(batch_size);
+    bool stop_requested = false;
 
     const auto flush_batch = [&]() {
-        if (batch.empty()) return;
-        const float loss = step(batch);
+        if (batch.empty()) return true;
+        const float loss = step(batch, batch_next_offset);
         if (!std::isfinite(loss)) {
             throw std::runtime_error("QUEEN encountered a non-finite batch loss");
         }
-        metrics.weighted_loss +=
+        result.metrics.weighted_loss +=
             static_cast<double>(loss) * static_cast<double>(pending_tokens);
-        metrics.token_count += pending_tokens;
-        ++metrics.step_count;
+        result.metrics.token_count += pending_tokens;
+        ++result.metrics.step_count;
         batch.clear();
-        pending_tokens = 0;
+        pending_tokens = 0U;
+        return true;
     };
 
     while (offset < end) {
         const std::uint64_t remaining = end - offset;
-        const std::uint64_t requested =
-            std::min(window_bytes, remaining);
+        const std::uint64_t requested = std::min(window_bytes, remaining);
         if (requested < 2U) {
+            offset = end;
             break;
         }
 
@@ -145,8 +184,6 @@ Metrics process_partition(const std::filesystem::path& corpus_path,
                 "QUEEN corpus contains NUL bytes; prepare plain UTF-8 text first");
         }
 
-        // Each window contains context_length next-byte examples (except the
-        // final shorter window). Batches stay bounded by mini_batch_size.
         const std::size_t example_count = bytes.size() - 1U;
         queen::neural::TrainingExample example;
         example.token_ids.resize(example_count);
@@ -162,39 +199,49 @@ Metrics process_partition(const std::filesystem::path& corpus_path,
         pending_tokens += static_cast<std::uint64_t>(example_count);
         batch.push_back(std::move(example));
 
+        std::uint64_t following_offset = offset + context_length;
+        if (requested < window_bytes || following_offset >= end ||
+            end - following_offset < 2U) {
+            following_offset = end;
+        }
+        offset = following_offset;
+        batch_next_offset = offset;
+        result.next_offset = offset;
+
         if (batch.size() == batch_size) {
-            flush_batch();
+            (void)flush_batch();
+            // The caller's step callback can request a pause after it has
+            // atomically checkpointed this complete batch.
+            if (stop_requested) break;
         }
-
-        if (requested < window_bytes) {
-            break;
-        }
-        offset += static_cast<std::uint64_t>(context_length);
     }
 
-    flush_batch();
-    if (metrics.token_count == 0) {
-        throw std::runtime_error("QUEEN partition produced no next-token examples");
+    if (!stop_requested) {
+        (void)flush_batch();
     }
-    return metrics;
+
+    result.next_offset = offset;
+    result.completed = offset >= end;
+    return result;
 }
 
 void print_usage() {
     std::cerr
         << "Usage: queen_transformer_train <corpus.txt> <checkpoint.ckpt> "
            "[epochs] [learning_rate] [checkpoint_every_steps] "
-           "[beta1] [beta2] [epsilon] [weight_decay] [mini_batch_size]\n"
+           "[beta1] [beta2] [epsilon] [weight_decay] [mini_batch_size] "
+           "[max_updates_per_run]\n"
         << "Defaults: epochs=1, learning_rate=0.001, checkpoint_every_steps=1000, "
-           "beta1=0.9, beta2=0.999, epsilon=1e-8, weight_decay=0.01, mini_batch_size=4\n"
-        << "Uses token-weighted mini-batch AdamW; one optimizer update is applied per batch.\n"
-        << "The final 10% of the corpus is held out for validation.\n"
-        << "An existing checkpoint restores both model weights and AdamW state.\n";
+           "beta1=0.9, beta2=0.999, epsilon=1e-8, weight_decay=0.01, "
+           "mini_batch_size=4, max_updates_per_run=0 (unlimited)\n"
+        << "Every completed mini-batch is saved with its exact corpus cursor.\n"
+        << "The final 10% of the corpus is held out for validation.\n";
 }
 
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 3 || argc > 11) {
+    if (argc < 3 || argc > 12) {
         print_usage();
         return 2;
     }
@@ -233,8 +280,10 @@ int main(int argc, char** argv) {
         }
         const auto mini_batch_size =
             static_cast<std::uint32_t>(mini_batch_size_arg);
+        const std::uint64_t max_updates_per_run =
+            argc >= 12 ? parse_unsigned(argv[11], "max_updates_per_run") : 0U;
 
-        if (epochs == 0 || epochs > 100000U) {
+        if (epochs == 0U || epochs > 100000U) {
             throw std::invalid_argument("epochs must be in [1, 100000]");
         }
         if (corpus_path.empty() || checkpoint_path.empty()) {
@@ -256,22 +305,20 @@ int main(int argc, char** argv) {
             throw std::runtime_error("QUEEN corpus is too large for platform file offsets");
         }
 
-        // Keep the last 10% separate. At least two bytes are reserved for
-        // validation, while the training partition remains non-empty.
         const std::uint64_t file_size = static_cast<std::uint64_t>(raw_size);
         const std::uint64_t validation_size =
             std::max<std::uint64_t>(2U, file_size / 10U);
         const std::uint64_t training_end = file_size - validation_size;
+        const std::uint64_t corpus_fingerprint = fingerprint_corpus(corpus_path);
 
+        const bool checkpoint_exists = std::filesystem::exists(checkpoint_path);
         std::unique_ptr<queen::neural::Model> model;
-        if (std::filesystem::exists(checkpoint_path)) {
+        if (checkpoint_exists) {
             model = std::make_unique<queen::neural::Model>(
                 queen::neural::Model::load(checkpoint_path));
-            std::cout << "resume=true\n";
         } else {
             model = std::make_unique<queen::neural::Model>(
                 queen::neural::ModelConfig{});
-            std::cout << "resume=false\n";
         }
 
         const auto& config = model->config();
@@ -280,9 +327,43 @@ int main(int argc, char** argv) {
                 "QUEEN byte-corpus trainer requires a 256-token byte vocabulary");
         }
 
+        queen::neural::TrainingProgress progress = model->training_progress();
+        const bool exact_resume = progress.initialized;
+        if (exact_resume) {
+            if (progress.corpus_fingerprint != corpus_fingerprint ||
+                progress.corpus_bytes != file_size ||
+                progress.training_bytes != training_end) {
+                throw std::runtime_error(
+                    "QUEEN resume rejected: corpus content or train/validation split changed. "
+                    "Use the original corpus or choose a new checkpoint path.");
+            }
+            if (progress.context_length != config.context_length ||
+                progress.mini_batch_size != mini_batch_size) {
+                throw std::runtime_error(
+                    "QUEEN resume rejected: context_length and mini_batch_size must match "
+                    "the saved training cursor.");
+            }
+        } else {
+            progress.initialized = true;
+            progress.corpus_fingerprint = corpus_fingerprint;
+            progress.corpus_bytes = file_size;
+            progress.training_bytes = training_end;
+            progress.context_length = config.context_length;
+            progress.mini_batch_size = mini_batch_size;
+            progress.next_epoch = 0U;
+            progress.next_offset = 0U;
+            model->set_training_progress(progress);
+            // Upgrade legacy v1/v2 checkpoints or create the initial v3 file.
+            model->save(checkpoint_path);
+        }
+
+        if (epochs > std::numeric_limits<std::uint64_t>::max() - progress.next_epoch) {
+            throw std::overflow_error("QUEEN target epoch count overflow");
+        }
+        const std::uint64_t target_epoch = progress.next_epoch + epochs;
 
         std::cout << std::fixed << std::setprecision(6)
-                  << "QUEEN Transformer AdamW Trainer 2.0\n"
+                  << "QUEEN Transformer Exact Resume Trainer 4.0\n"
                   << "optimizer=AdamW\n"
                   << "beta1=" << optimizer_config.beta1 << '\n'
                   << "beta2=" << optimizer_config.beta2 << '\n'
@@ -291,61 +372,111 @@ int main(int argc, char** argv) {
                   << "weight_decay=" << optimizer_config.weight_decay << '\n'
                   << "optimizer_steps=" << model->optimizer_steps() << '\n'
                   << "mini_batch_size=" << mini_batch_size << '\n'
-                  << "mini_batch_size=" << mini_batch_size << '\n'
                   << "corpus_bytes=" << file_size << '\n'
                   << "training_bytes=" << training_end << '\n'
                   << "validation_bytes=" << validation_size << '\n'
                   << "context_length=" << config.context_length << '\n'
-                  << "embedding_dim=" << config.embedding_dim << '\n'
-                  << "layers=" << config.layer_count << '\n'
-                  << "heads=" << config.attention_head_count << '\n'
                   << "learning_rate=" << learning_rate << '\n'
                   << "epochs_to_run=" << epochs << '\n'
-                  << "starting_training_step=" << model->training_steps() << '\n';
+                  << "resume=" << (checkpoint_exists ? "true" : "false") << '\n'
+                  << "exact_resume=" << (exact_resume ? "true" : "false") << '\n'
+                  << "resume_epoch=" << progress.next_epoch << '\n'
+                  << "resume_offset=" << progress.next_offset << '\n'
+                  << "starting_training_step=" << model->training_steps() << '\n'
+                  << "max_updates_per_run=" << max_updates_per_run << '\n';
 
-        // Write an initial checkpoint before the first training update so a
-        // valid model file always exists, even if the run is interrupted.
-        model->save(checkpoint_path);
+        std::uint64_t updates_this_run = 0U;
+        bool training_paused = false;
 
-        for (std::uint64_t epoch = 1; epoch <= epochs; ++epoch) {
-            const Metrics training = process_partition(
-                corpus_path, 0U, training_end, config.context_length,
-                mini_batch_size,
-                [&](const std::vector<queen::neural::TrainingExample>& batch) {
+        while (progress.next_epoch < target_epoch) {
+            const std::uint64_t epoch_index = progress.next_epoch;
+            const std::uint64_t starting_offset = progress.next_offset;
+            std::cout << "epoch_start=" << (epoch_index + 1U)
+                      << " start_offset=" << starting_offset << '\n';
+
+            const PartitionResult training = process_partition(
+                corpus_path, 0U, training_end, starting_offset,
+                config.context_length, mini_batch_size,
+                [&](const std::vector<queen::neural::TrainingExample>& batch,
+                    std::uint64_t batch_next_offset) {
                     const auto result =
                         model->train_batch_adamw(batch, learning_rate, optimizer_config);
 
+                    // Crossing the end of the training partition completes the
+                    // epoch. Store the next epoch before committing this batch,
+                    // so a crash after the last update cannot replay the epoch.
+                    if (batch_next_offset >= training_end) {
+                        progress.next_epoch = epoch_index + 1U;
+                        progress.next_offset = 0U;
+                    } else {
+                        progress.next_epoch = epoch_index;
+                        progress.next_offset = batch_next_offset;
+                    }
+                    model->set_training_progress(progress);
+                    model->save(checkpoint_path);
+                    ++updates_this_run;
+
                     if (checkpoint_every_steps != 0U &&
                         result.training_step % checkpoint_every_steps == 0U) {
-                        model->save(checkpoint_path);
                         std::cout << "checkpoint_saved_at_step="
                                   << result.training_step << '\n';
                     }
-                    return result.loss;
+                    return max_updates_per_run == 0U ||
+                           updates_this_run < max_updates_per_run;
                 });
 
-            const Metrics validation = process_partition(
-                corpus_path, training_end, file_size, config.context_length,
-                1U,
-                [&](const std::vector<queen::neural::TrainingExample>& batch) {
+            if (!training.completed) {
+                training_paused = true;
+                break;
+            }
+
+            // An empty remainder is possible only when the cursor was saved
+            // immediately at an epoch boundary. Normalize it defensively.
+            if (progress.next_epoch == epoch_index) {
+                progress.next_epoch = epoch_index + 1U;
+                progress.next_offset = 0U;
+                model->set_training_progress(progress);
+                model->save(checkpoint_path);
+            }
+
+            const PartitionResult validation = process_partition(
+                corpus_path, training_end, file_size, training_end,
+                config.context_length, 1U,
+                [&](const std::vector<queen::neural::TrainingExample>& batch,
+                    std::uint64_t) {
                     return model->evaluate_loss(
                         batch.front().token_ids, batch.front().targets);
                 });
 
-            // Always save at epoch boundaries, regardless of the interval.
-            model->save(checkpoint_path);
-
-            std::cout << "epoch=" << epoch
-                      << " train_loss=" << training.mean_loss()
-                      << " validation_loss=" << validation.mean_loss()
-                      << " train_tokens=" << training.token_count
-                      << " validation_tokens=" << validation.token_count
-                      << " train_steps=" << training.step_count
+            std::cout << "epoch=" << (epoch_index + 1U);
+            if (training.metrics.token_count != 0U) {
+                std::cout << " train_loss_remaining="
+                          << training.metrics.mean_loss();
+            } else {
+                std::cout << " train_loss_remaining=not_available";
+            }
+            std::cout << " validation_loss=" << validation.metrics.mean_loss()
+                      << " train_tokens_this_run=" << training.metrics.token_count
+                      << " validation_tokens=" << validation.metrics.token_count
+                      << " train_steps_this_run=" << training.metrics.step_count
                       << " total_steps=" << model->training_steps()
+                      << " next_epoch=" << progress.next_epoch
                       << '\n';
+
+            if (max_updates_per_run != 0U &&
+                updates_this_run >= max_updates_per_run &&
+                progress.next_epoch < target_epoch) {
+                training_paused = true;
+                break;
+            }
         }
 
-        std::cout << "training_complete=true\n"
+        if (training_paused || progress.next_epoch < target_epoch) {
+            std::cout << "training_paused=true\n";
+        } else {
+            std::cout << "training_complete=true\n";
+        }
+        std::cout << "checkpoint_saved_after_each_batch=true\n"
                   << "checkpoint=" << checkpoint_path.string() << '\n';
         return 0;
     } catch (const std::exception& error) {
