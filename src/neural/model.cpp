@@ -1,5 +1,10 @@
 #include "queen/neural/model.hpp"
 
+#include "queen/neural/cross_entropy.hpp"
+#include "queen/neural/rms_norm.hpp"
+#include "queen/neural/tied_projection.hpp"
+#include "queen/neural/transformer_layer_block.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -12,114 +17,236 @@ namespace {
 
 using Matrix = std::vector<std::vector<float>>;
 
-struct Linear {
-    std::uint32_t input = 0;
-    std::uint32_t output = 0;
-    std::vector<float> weight; // [output, input]
-    std::vector<float> bias;
-
-    Linear() = default;
-    Linear(std::uint32_t in, std::uint32_t out, std::mt19937_64& rng)
-        : input(in), output(out), weight(static_cast<std::size_t>(in) * out),
-          bias(out, 0.0F) {
-        const float scale = std::sqrt(2.0F / static_cast<float>(in + out));
-        std::normal_distribution<float> distribution(0.0F, scale);
-        for (float& value : weight) value = distribution(rng);
+Matrix make_matrix(std::size_t rows, std::size_t columns,
+                   std::mt19937_64& rng, float standard_deviation) {
+    std::normal_distribution<float> distribution(0.0F, standard_deviation);
+    Matrix result(rows, std::vector<float>(columns, 0.0F));
+    for (auto& row : result) {
+        for (float& value : row) value = distribution(rng);
     }
+    return result;
+}
 
-    Matrix apply(const Matrix& values) const {
-        Matrix result(values.size(), std::vector<float>(output, 0.0F));
-        for (std::size_t row = 0; row < values.size(); ++row) {
-            if (values[row].size() != input) {
-                throw std::invalid_argument("QUEEN linear input dimension mismatch");
-            }
-            for (std::uint32_t out = 0; out < output; ++out) {
-                float sum = bias[out];
-                const std::size_t offset = static_cast<std::size_t>(out) * input;
-                for (std::uint32_t in = 0; in < input; ++in) {
-                    sum += weight[offset + in] * values[row][in];
-                }
-                result[row][out] = sum;
-            }
-        }
-        return result;
-    }
-};
+Matrix make_linear_weights(std::size_t output, std::size_t input,
+                           std::mt19937_64& rng) {
+    const float scale = std::sqrt(
+        2.0F / static_cast<float>(input + output));
+    return make_matrix(output, input, rng, scale);
+}
 
-void rms_norm(Matrix& values, const std::vector<float>& scale) {
-    constexpr float epsilon = 1.0e-5F;
-    for (auto& row : values) {
-        float mean_square = 0.0F;
-        for (const float value : row) mean_square += value * value;
-        mean_square /= static_cast<float>(row.size());
-        const float inverse_rms = 1.0F / std::sqrt(mean_square + epsilon);
-        for (std::size_t i = 0; i < row.size(); ++i) {
-            row[i] = row[i] * inverse_rms * scale[i];
+void add_squared_norm(const std::vector<float>& values, double& sum) {
+    for (float value : values) {
+        if (!std::isfinite(value)) {
+            throw std::runtime_error("QUEEN encountered a non-finite gradient");
         }
+        sum += static_cast<double>(value) * value;
     }
 }
 
-void add_in_place(Matrix& target, const Matrix& residual) {
-    if (target.size() != residual.size()) {
-        throw std::invalid_argument("QUEEN residual sequence mismatch");
+void add_squared_norm(const Matrix& values, double& sum) {
+    for (const auto& row : values) add_squared_norm(row, sum);
+}
+
+void update_parameters(std::vector<float>& parameters,
+                       const std::vector<float>& gradients, float rate) {
+    if (parameters.size() != gradients.size()) {
+        throw std::logic_error("QUEEN optimizer vector shape mismatch");
     }
-    for (std::size_t row = 0; row < target.size(); ++row) {
-        if (target[row].size() != residual[row].size()) {
-            throw std::invalid_argument("QUEEN residual width mismatch");
+    for (std::size_t i = 0; i < parameters.size(); ++i) {
+        const float updated = parameters[i] - rate * gradients[i];
+        if (!std::isfinite(updated)) {
+            throw std::runtime_error("QUEEN optimizer produced a non-finite parameter");
         }
-        for (std::size_t col = 0; col < target[row].size(); ++col) {
-            target[row][col] += residual[row][col];
-        }
+        parameters[i] = updated;
     }
 }
 
-struct TransformerLayer {
-    Linear query;
-    Linear key;
-    Linear value;
-    Linear attention_output;
-    Linear gate;
-    Linear up;
-    Linear down;
-    std::vector<float> attention_norm;
-    std::vector<float> feed_forward_norm;
+void update_parameters(Matrix& parameters, const Matrix& gradients, float rate) {
+    if (parameters.size() != gradients.size()) {
+        throw std::logic_error("QUEEN optimizer matrix row mismatch");
+    }
+    for (std::size_t row = 0; row < parameters.size(); ++row) {
+        update_parameters(parameters[row], gradients[row], rate);
+    }
+}
 
-    TransformerLayer(std::uint32_t width, std::uint32_t hidden,
-                     std::mt19937_64& rng)
-        : query(width, width, rng), key(width, width, rng),
-          value(width, width, rng), attention_output(width, width, rng),
-          gate(width, hidden, rng), up(width, hidden, rng),
-          down(hidden, width, rng), attention_norm(width, 1.0F),
-          feed_forward_norm(width, 1.0F) {}
-};
+void add_row_in_place(std::vector<float>& target,
+                      const std::vector<float>& contribution) {
+    if (target.size() != contribution.size()) {
+        throw std::logic_error("QUEEN embedding gradient width mismatch");
+    }
+    for (std::size_t i = 0; i < target.size(); ++i) {
+        target[i] += contribution[i];
+    }
+}
+
+void add_layer_gradient_norm(const TransformerLayerBlockGradients& gradients,
+                             double& sum) {
+    const auto& attention = gradients.attention;
+    add_squared_norm(attention.norm_scale_gradients, sum);
+    add_squared_norm(attention.query_weight_gradients, sum);
+    add_squared_norm(attention.query_bias_gradients, sum);
+    add_squared_norm(attention.key_weight_gradients, sum);
+    add_squared_norm(attention.key_bias_gradients, sum);
+    add_squared_norm(attention.value_weight_gradients, sum);
+    add_squared_norm(attention.value_bias_gradients, sum);
+    add_squared_norm(attention.output_weight_gradients, sum);
+    add_squared_norm(attention.output_bias_gradients, sum);
+
+    const auto& feed_forward = gradients.feed_forward;
+    add_squared_norm(feed_forward.norm_scale_gradients, sum);
+    add_squared_norm(feed_forward.gate_weight_gradients, sum);
+    add_squared_norm(feed_forward.gate_bias_gradients, sum);
+    add_squared_norm(feed_forward.up_weight_gradients, sum);
+    add_squared_norm(feed_forward.up_bias_gradients, sum);
+    add_squared_norm(feed_forward.down_weight_gradients, sum);
+    add_squared_norm(feed_forward.down_bias_gradients, sum);
+}
+
+void apply_layer_update(TransformerLayerBlockParameters& parameters,
+                        const TransformerLayerBlockGradients& gradients,
+                        float rate) {
+    auto& attention = parameters.attention;
+    const auto& attention_gradients = gradients.attention;
+    update_parameters(attention.norm_scale, attention_gradients.norm_scale_gradients, rate);
+    update_parameters(attention.query_weights, attention_gradients.query_weight_gradients, rate);
+    update_parameters(attention.query_bias, attention_gradients.query_bias_gradients, rate);
+    update_parameters(attention.key_weights, attention_gradients.key_weight_gradients, rate);
+    update_parameters(attention.key_bias, attention_gradients.key_bias_gradients, rate);
+    update_parameters(attention.value_weights, attention_gradients.value_weight_gradients, rate);
+    update_parameters(attention.value_bias, attention_gradients.value_bias_gradients, rate);
+    update_parameters(attention.output_weights, attention_gradients.output_weight_gradients, rate);
+    update_parameters(attention.output_bias, attention_gradients.output_bias_gradients, rate);
+
+    auto& feed_forward = parameters.feed_forward;
+    const auto& feed_forward_gradients = gradients.feed_forward;
+    update_parameters(feed_forward.norm_scale, feed_forward_gradients.norm_scale_gradients, rate);
+    update_parameters(feed_forward.gate_weights, feed_forward_gradients.gate_weight_gradients, rate);
+    update_parameters(feed_forward.gate_bias, feed_forward_gradients.gate_bias_gradients, rate);
+    update_parameters(feed_forward.up_weights, feed_forward_gradients.up_weight_gradients, rate);
+    update_parameters(feed_forward.up_bias, feed_forward_gradients.up_bias_gradients, rate);
+    update_parameters(feed_forward.down_weights, feed_forward_gradients.down_weight_gradients, rate);
+    update_parameters(feed_forward.down_bias, feed_forward_gradients.down_bias_gradients, rate);
+}
 
 } // namespace
 
 struct Model::Impl {
-    std::vector<std::vector<float>> token_embedding;
-    std::vector<std::vector<float>> position_embedding;
-    std::vector<TransformerLayer> layers;
+    struct ForwardCache {
+        Matrix initial_embeddings;
+        std::vector<TransformerLayerBlockCache> layer_caches;
+        Matrix final_norm_inputs;
+        Matrix normalized_hidden;
+        Matrix logits;
+    };
+
+    Matrix token_embeddings;
+    Matrix position_embeddings;
+    std::vector<TransformerLayerBlockParameters> layers;
     std::vector<float> final_norm;
+    std::uint64_t training_step_count = 0;
 
     explicit Impl(const ModelConfig& config) {
         std::mt19937_64 rng(config.initialization_seed);
-        const auto vocab = config.vocabulary_size;
-        const auto width = config.embedding_dim;
-        const auto hidden = width * 4U;
+        const std::size_t vocabulary = config.vocabulary_size;
+        const std::size_t context = config.context_length;
+        const std::size_t width = config.embedding_dim;
+        const std::size_t hidden = width * 4U;
+        const float embedding_scale =
+            1.0F / std::sqrt(static_cast<float>(width));
 
-        std::normal_distribution<float> embedding_distribution(
-            0.0F, 1.0F / std::sqrt(static_cast<float>(width)));
-        token_embedding.assign(vocab, std::vector<float>(width));
-        position_embedding.assign(config.context_length, std::vector<float>(width));
-        for (auto& row : token_embedding)
-            for (float& value : row) value = embedding_distribution(rng);
-        for (auto& row : position_embedding)
-            for (float& value : row) value = embedding_distribution(rng);
-
-        layers.reserve(config.layer_count);
-        for (std::uint32_t i = 0; i < config.layer_count; ++i)
-            layers.emplace_back(width, hidden, rng);
+        token_embeddings = make_matrix(vocabulary, width, rng, embedding_scale);
+        position_embeddings = make_matrix(context, width, rng, embedding_scale);
         final_norm.assign(width, 1.0F);
+        layers.reserve(config.layer_count);
+
+        for (std::uint32_t index = 0; index < config.layer_count; ++index) {
+            TransformerLayerBlockParameters layer;
+            auto& attention = layer.attention;
+            attention.attention_head_count = config.attention_head_count;
+            attention.norm_scale.assign(width, 1.0F);
+            attention.query_weights = make_linear_weights(width, width, rng);
+            attention.key_weights = make_linear_weights(width, width, rng);
+            attention.value_weights = make_linear_weights(width, width, rng);
+            attention.output_weights = make_linear_weights(width, width, rng);
+            attention.query_bias.assign(width, 0.0F);
+            attention.key_bias.assign(width, 0.0F);
+            attention.value_bias.assign(width, 0.0F);
+            attention.output_bias.assign(width, 0.0F);
+
+            auto& feed_forward = layer.feed_forward;
+            feed_forward.norm_scale.assign(width, 1.0F);
+            feed_forward.gate_weights = make_linear_weights(hidden, width, rng);
+            feed_forward.up_weights = make_linear_weights(hidden, width, rng);
+            feed_forward.down_weights = make_linear_weights(width, hidden, rng);
+            feed_forward.gate_bias.assign(hidden, 0.0F);
+            feed_forward.up_bias.assign(hidden, 0.0F);
+            feed_forward.down_bias.assign(width, 0.0F);
+            layers.push_back(std::move(layer));
+        }
+    }
+
+    ForwardCache run(const ModelConfig& config,
+                     const std::vector<std::uint32_t>& token_ids) const {
+        if (token_ids.empty()) {
+            throw std::invalid_argument("QUEEN model input sequence must not be empty");
+        }
+        if (token_ids.size() > config.context_length) {
+            throw std::length_error("QUEEN input exceeds configured context length");
+        }
+
+        const std::size_t sequence = token_ids.size();
+        const std::size_t width = config.embedding_dim;
+        ForwardCache cache;
+        cache.initial_embeddings.assign(sequence, std::vector<float>(width, 0.0F));
+
+        for (std::size_t position = 0; position < sequence; ++position) {
+            const std::uint32_t token = token_ids[position];
+            if (token >= config.vocabulary_size) {
+                throw std::out_of_range("QUEEN token ID exceeds vocabulary size");
+            }
+            for (std::size_t channel = 0; channel < width; ++channel) {
+                cache.initial_embeddings[position][channel] =
+                    token_embeddings[token][channel] +
+                    position_embeddings[position][channel];
+            }
+        }
+
+        Matrix hidden = cache.initial_embeddings;
+        cache.layer_caches.reserve(layers.size());
+        for (const auto& layer : layers) {
+            auto result = transformer_layer_block_forward(hidden, layer);
+            hidden = std::move(result.outputs);
+            cache.layer_caches.push_back(std::move(result.cache));
+        }
+
+        cache.final_norm_inputs = hidden;
+        cache.normalized_hidden = hidden;
+        constexpr float epsilon = 1.0e-5F;
+        const float inverse_width = 1.0F / static_cast<float>(width);
+        for (auto& row : cache.normalized_hidden) {
+            float mean_square = 0.0F;
+            for (float value : row) mean_square += value * value;
+            mean_square *= inverse_width;
+            const float inverse_rms = 1.0F / std::sqrt(mean_square + epsilon);
+            for (std::size_t channel = 0; channel < width; ++channel) {
+                row[channel] *= inverse_rms * final_norm[channel];
+            }
+        }
+
+        cache.logits.assign(sequence,
+                            std::vector<float>(config.vocabulary_size, 0.0F));
+        for (std::size_t position = 0; position < sequence; ++position) {
+            for (std::size_t token = 0; token < config.vocabulary_size; ++token) {
+                float score = 0.0F;
+                for (std::size_t channel = 0; channel < width; ++channel) {
+                    score += cache.normalized_hidden[position][channel] *
+                             token_embeddings[token][channel];
+                }
+                cache.logits[position][token] = score;
+            }
+        }
+        return cache;
     }
 };
 
@@ -130,7 +257,8 @@ Model::Model(ModelConfig config) : config_(config) {
         throw std::invalid_argument("QUEEN model dimensions must be positive");
     }
     if (config_.embedding_dim % config_.attention_head_count != 0) {
-        throw std::invalid_argument("embedding_dim must be divisible by attention_head_count");
+        throw std::invalid_argument(
+            "embedding_dim must be divisible by attention_head_count");
     }
     if (config_.embedding_dim > std::numeric_limits<std::uint32_t>::max() / 4U) {
         throw std::invalid_argument("QUEEN embedding dimension is too large");
@@ -148,98 +276,92 @@ const ModelConfig& Model::config() const noexcept {
 
 std::vector<std::vector<float>>
 Model::forward(const std::vector<std::uint32_t>& token_ids) const {
-    if (token_ids.empty()) return {};
-    if (token_ids.size() > config_.context_length) {
-        throw std::length_error("QUEEN input exceeds configured context length");
+    return impl_->run(config_, token_ids).logits;
+}
+
+float Model::evaluate_loss(
+    const std::vector<std::uint32_t>& token_ids,
+    const std::vector<std::uint32_t>& targets) const {
+    const auto cache = impl_->run(config_, token_ids);
+    return causal_cross_entropy(cache.logits, targets).mean_loss;
+}
+
+ModelTrainingResult Model::train_step(
+    const std::vector<std::uint32_t>& token_ids,
+    const std::vector<std::uint32_t>& targets,
+    float learning_rate) {
+    if (!(learning_rate > 0.0F) || !std::isfinite(learning_rate) ||
+        learning_rate > 1.0F) {
+        throw std::invalid_argument(
+            "QUEEN learning rate must be finite and in (0, 1]");
     }
 
-    const std::uint32_t width = config_.embedding_dim;
-    const std::uint32_t heads = config_.attention_head_count;
-    const std::uint32_t head_width = width / heads;
-    const float attention_scale = 1.0F / std::sqrt(static_cast<float>(head_width));
-    const std::size_t sequence = token_ids.size();
+    const auto cache = impl_->run(config_, token_ids);
+    const auto objective = causal_cross_entropy(cache.logits, targets);
+    const auto tied_gradients = tied_output_projection_backward(
+        cache.normalized_hidden, impl_->token_embeddings,
+        objective.logit_gradients);
+    const auto final_norm_gradients = rms_norm_backward(
+        cache.final_norm_inputs, impl_->final_norm,
+        tied_gradients.hidden_gradients);
 
-    Matrix hidden(sequence, std::vector<float>(width));
-    for (std::size_t position = 0; position < sequence; ++position) {
-        const auto token = token_ids[position];
-        if (token >= config_.vocabulary_size) {
-            throw std::out_of_range("QUEEN token ID exceeds vocabulary size");
-        }
-        for (std::uint32_t channel = 0; channel < width; ++channel) {
-            hidden[position][channel] =
-                impl_->token_embedding[token][channel] +
-                impl_->position_embedding[position][channel];
-        }
+    Matrix hidden_gradients = final_norm_gradients.input_gradients;
+    std::vector<TransformerLayerBlockGradients> layer_gradients(
+        impl_->layers.size());
+
+    for (std::size_t reverse = impl_->layers.size(); reverse > 0; --reverse) {
+        const std::size_t index = reverse - 1U;
+        layer_gradients[index] = transformer_layer_block_backward(
+            cache.layer_caches[index], impl_->layers[index], hidden_gradients);
+        hidden_gradients = layer_gradients[index].input_gradients;
     }
 
-    for (const auto& layer : impl_->layers) {
-        Matrix normalized = hidden;
-        rms_norm(normalized, layer.attention_norm);
-        const Matrix q = layer.query.apply(normalized);
-        const Matrix k = layer.key.apply(normalized);
-        const Matrix v = layer.value.apply(normalized);
-
-        Matrix attended(sequence, std::vector<float>(width, 0.0F));
-        for (std::uint32_t head = 0; head < heads; ++head) {
-            const std::uint32_t offset = head * head_width;
-            for (std::size_t query_position = 0; query_position < sequence; ++query_position) {
-                std::vector<float> scores(query_position + 1U);
-                float maximum = -std::numeric_limits<float>::infinity();
-                for (std::size_t key_position = 0; key_position <= query_position; ++key_position) {
-                    float score = 0.0F;
-                    for (std::uint32_t d = 0; d < head_width; ++d) {
-                        score += q[query_position][offset + d] * k[key_position][offset + d];
-                    }
-                    score *= attention_scale;
-                    scores[key_position] = score;
-                    maximum = std::max(maximum, score);
-                }
-
-                float denominator = 0.0F;
-                for (float& score : scores) {
-                    score = std::exp(score - maximum);
-                    denominator += score;
-                }
-                for (std::size_t key_position = 0; key_position <= query_position; ++key_position) {
-                    const float probability = scores[key_position] / denominator;
-                    for (std::uint32_t d = 0; d < head_width; ++d) {
-                        attended[query_position][offset + d] +=
-                            probability * v[key_position][offset + d];
-                    }
-                }
-            }
-        }
-
-        add_in_place(hidden, layer.attention_output.apply(attended));
-
-        normalized = hidden;
-        rms_norm(normalized, layer.feed_forward_norm);
-        Matrix gate = layer.gate.apply(normalized);
-        const Matrix up = layer.up.apply(normalized);
-        for (std::size_t row = 0; row < gate.size(); ++row) {
-            for (std::size_t col = 0; col < gate[row].size(); ++col) {
-                const float x = gate[row][col];
-                const float silu = x / (1.0F + std::exp(-x));
-                gate[row][col] = silu * up[row][col];
-            }
-        }
-        add_in_place(hidden, layer.down.apply(gate));
+    Matrix token_embedding_gradients = tied_gradients.embedding_gradients;
+    Matrix position_embedding_gradients(
+        impl_->position_embeddings.size(),
+        std::vector<float>(config_.embedding_dim, 0.0F));
+    for (std::size_t position = 0; position < token_ids.size(); ++position) {
+        add_row_in_place(token_embedding_gradients[token_ids[position]],
+                         hidden_gradients[position]);
+        add_row_in_place(position_embedding_gradients[position],
+                         hidden_gradients[position]);
     }
 
-    rms_norm(hidden, impl_->final_norm);
-
-    // Tied output projection: token embedding matrix is reused for logits.
-    Matrix logits(sequence, std::vector<float>(config_.vocabulary_size, 0.0F));
-    for (std::size_t position = 0; position < sequence; ++position) {
-        for (std::uint32_t token = 0; token < config_.vocabulary_size; ++token) {
-            float score = 0.0F;
-            for (std::uint32_t channel = 0; channel < width; ++channel) {
-                score += hidden[position][channel] * impl_->token_embedding[token][channel];
-            }
-            logits[position][token] = score;
-        }
+    double squared_norm = 0.0;
+    add_squared_norm(token_embedding_gradients, squared_norm);
+    add_squared_norm(position_embedding_gradients, squared_norm);
+    add_squared_norm(final_norm_gradients.scale_gradients, squared_norm);
+    for (const auto& gradients : layer_gradients) {
+        add_layer_gradient_norm(gradients, squared_norm);
     }
-    return logits;
+    const double norm = std::sqrt(squared_norm);
+    if (!std::isfinite(norm)) {
+        throw std::runtime_error("QUEEN gradient norm is not finite");
+    }
+    const float gradient_norm = static_cast<float>(norm);
+    const float clipping_scale =
+        norm > 1.0 ? static_cast<float>(1.0 / norm) : 1.0F;
+    const float effective_rate = learning_rate * clipping_scale;
+
+    // Apply the same clipped SGD rate to every parameter, including the
+    // shared token embeddings used by both input lookup and output logits.
+    update_parameters(impl_->token_embeddings, token_embedding_gradients,
+                      effective_rate);
+    update_parameters(impl_->position_embeddings, position_embedding_gradients,
+                      effective_rate);
+    update_parameters(impl_->final_norm,
+                      final_norm_gradients.scale_gradients, effective_rate);
+    for (std::size_t index = 0; index < impl_->layers.size(); ++index) {
+        apply_layer_update(impl_->layers[index], layer_gradients[index],
+                           effective_rate);
+    }
+
+    ++impl_->training_step_count;
+    return {objective.mean_loss, gradient_norm, impl_->training_step_count};
+}
+
+std::uint64_t Model::training_steps() const noexcept {
+    return impl_ ? impl_->training_step_count : 0U;
 }
 
 } // namespace queen::neural
