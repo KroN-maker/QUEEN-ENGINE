@@ -272,6 +272,12 @@ class MainActivity : Activity() {
                     val dest = File(filesDir, modelName); if (dest.exists()) dest.delete()
                     check(tmp.renameTo(dest)) { "Не удалось сохранить модель" }
                     val result = nativeLoadModel(dest.absolutePath)
+                    if (result.startsWith("Старая byte-модель загружена")) {
+                        getSharedPreferences(prefsName, MODE_PRIVATE).edit()
+                            .remove("active_bpe_checkpoint")
+                            .remove("active_bpe_tokenizer")
+                            .apply()
+                    }
                     mainHandler.post { status.text = result; toast(if (nativeHasModel()) "QUEEN загружена" else result); showBrain() }
                 } catch (e: Exception) { mainHandler.post { toast("Ошибка импорта: ${e.message}") } }
             }
