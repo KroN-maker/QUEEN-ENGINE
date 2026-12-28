@@ -1,18 +1,21 @@
 #include <jni.h>
 
 #include "queen/neural/model.hpp"
+#include "queen/neural/sampling.hpp"
 #include "queen/tokenizer/byte_tokenizer.hpp"
 
 #include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <random>
 #include <string>
 #include <vector>
 
 namespace {
 std::unique_ptr<queen::neural::Model> g_model;
 std::mutex g_mutex;
+std::mt19937_64 g_sampling_rng{std::random_device{}()};
 
 std::string to_utf8(JNIEnv* env, jstring value) {
     if (value == nullptr) return {};
@@ -99,8 +102,9 @@ Java_ai_kronix_app_MainActivity_nativeGenerate(JNIEnv* env, jobject, jstring pro
             const auto logits = g_model->forward(context);
             if (logits.empty() || logits.back().empty()) break;
             const auto& last = logits.back();
-            const auto best = std::max_element(last.begin(), last.end());
-            const auto next = static_cast<std::uint32_t>(std::distance(last.begin(), best));
+            const queen::neural::SamplingConfig sampling_config{0.8F, 24U, 5U};
+            const auto next = queen::neural::sample_next_token(
+                last, context, g_sampling_rng, sampling_config);
             generated.push_back(next);
             context.push_back(next);
         }

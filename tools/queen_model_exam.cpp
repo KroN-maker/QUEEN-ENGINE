@@ -1,11 +1,16 @@
 // Third-attempt exam trigger: re-run the saved checkpoint checks without changing model weights.
 #include "queen/neural/model.hpp"
+#include "queen/neural/sampling.hpp"
 
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <iomanip>
 #include <iostream>
+#include <cctype>
+#include <random>
+#include <string_view>
+#include <unordered_set>
 #include <stdexcept>
 #include <sstream>
 #include <string>
@@ -39,31 +44,43 @@ std::string safe_utf8(const std::string& input) {
     return out;
 }
 
-double repeated_byte_ratio(const std::string& value) {
-    if (value.empty()) return 0.0;
-    bool seen[256] = {};
-    std::size_t unique = 0;
-    for (unsigned char byte : value) {
-        if (!seen[byte]) { seen[byte] = true; ++unique; }
+double repeated_ngram_ratio(const std::string& value, std::size_t ngram_size = 5) {
+    if (ngram_size == 0 || value.size() < ngram_size) return 0.0;
+    std::unordered_set<std::string_view> seen;
+    const std::size_t windows = value.size() - ngram_size + 1;
+    std::size_t repeated = 0;
+    for (std::size_t index = 0; index < windows; ++index) {
+        const std::string_view ngram(value.data() + index, ngram_size);
+        if (!seen.insert(ngram).second) ++repeated;
     }
-    return 1.0 - static_cast<double>(unique) / static_cast<double>(value.size());
+    return static_cast<double>(repeated) / static_cast<double>(windows);
+}
+
+std::size_t first_non_whitespace(const std::string& value) {
+    std::size_t index = 0;
+    while (index < value.size() &&
+           std::isspace(static_cast<unsigned char>(value[index])) != 0) {
+        ++index;
+    }
+    return index;
 }
 
 std::string generate(const queen::neural::Model& model, const std::string& prompt,
-                     std::size_t count) {
+                     std::size_t count, std::uint64_t seed) {
     std::vector<std::uint32_t> context;
     context.reserve(model.config().context_length);
     for (unsigned char c : prompt) context.push_back(c);
     std::string result;
+    std::mt19937_64 random(seed);
+    const queen::neural::SamplingConfig sampling_config{0.8F, 24U, 5U};
     for (std::size_t step = 0; step < count; ++step) {
         if (context.empty()) break;
         const auto logits = model.forward(context);
         if (logits.empty() || logits.back().empty()) throw std::runtime_error("empty model logits");
-        const auto& row = logits.back();
-        const auto best = static_cast<std::uint32_t>(
-            std::distance(row.begin(), std::max_element(row.begin(), row.end())));
-        result.push_back(static_cast<char>(best));
-        context.push_back(best);
+        const auto next = queen::neural::sample_next_token(
+            logits.back(), context, random, sampling_config);
+        result.push_back(static_cast<char>(next));
+        context.push_back(next);
         if (context.size() > model.config().context_length) context.erase(context.begin());
     }
     return result;
@@ -101,21 +118,25 @@ int main(int argc, char** argv) {
             {"CHECK_6_CONTEXT_RETENTION", "Факт: Аня любит синий цвет. Ответь одним словом. Цвет Ани:", 24}
         };
         for (const auto& test : cases) {
-            const auto generated = generate(model, test.prompt, test.bytes);
+            const auto generated = generate(model, test.prompt, test.bytes, 1000U + static_cast<std::uint64_t>(&test - cases));
             std::cout << test.label << "=DONE\n"
                       << "prompt=" << test.prompt << '\n'
                       << "completion=" << safe_utf8(generated) << '\n'
-                      << "repeated_byte_ratio=" << std::fixed << std::setprecision(3)
-                      << repeated_byte_ratio(generated) << '\n';
+                      << "repeated_5gram_ratio=" << std::fixed << std::setprecision(3)
+                      << repeated_ngram_ratio(generated) << '\n';
             if (std::string(test.label) == "CHECK_4_MATH") {
+                const auto answer_start = first_non_whitespace(generated);
+                const bool exact_prefix = answer_start < generated.size() &&
+                                           generated[answer_start] == '4';
                 std::cout << "math_expected_answer_4="
-                          << (generated.find('4') != std::string::npos ? "PASS" : "FAIL")
-                          << '\n';
+                          << (exact_prefix ? "PASS" : "FAIL") << '\n';
             }
             if (std::string(test.label) == "CHECK_6_CONTEXT_RETENTION") {
+                const auto answer_start = first_non_whitespace(generated);
+                const std::string_view answer(generated.data() + answer_start,
+                                              generated.size() - answer_start);
                 std::cout << "context_expected_answer_blue="
-                          << (generated.find("синий") != std::string::npos ? "PASS" : "FAIL")
-                          << '\n';
+                          << (answer.starts_with("синий") ? "PASS" : "FAIL") << '\n';
             }
             std::cout << "---\n";
         }
