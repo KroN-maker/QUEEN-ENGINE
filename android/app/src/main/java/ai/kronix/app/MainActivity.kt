@@ -52,7 +52,6 @@ class MainActivity : Activity() {
     private val historyKey = "chat_history"
     private val modelName = "queen-model.ckpt"
     private val bpeCheckpointPrefix = "queen_bpe_import_"
-    private val bpeTokenizerSuffix = ".bpe"
     private val libraryDir by lazy { File(filesDir, "library").apply { mkdirs() } }
 
     private external fun nativeLoadModel(path: String): String
