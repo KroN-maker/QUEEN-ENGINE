@@ -71,6 +71,11 @@ public:
     [[nodiscard]] std::vector<std::vector<float>>
     forward(const std::vector<std::uint32_t>& token_ids) const;
 
+    // Computes only the last position's vocabulary logits for autoregressive generation.
+    // Avoids projecting every context position across the full vocabulary at each token step.
+    [[nodiscard]] std::vector<float>
+    forward_last_logits(const std::vector<std::uint32_t>& token_ids) const;
+
     // targets[i] is the desired token predicted at input position i.
     [[nodiscard]] float evaluate_loss(
         const std::vector<std::uint32_t>& token_ids,
