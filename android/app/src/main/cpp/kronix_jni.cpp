@@ -103,8 +103,9 @@ Java_ai_kronix_app_MainActivity_nativeLoadBpeModel(
         auto loaded = queen::neural::Model::load(model_file);
         const auto& cfg = loaded.config();
         if (cfg.vocabulary_size != queen::tokenizer::BpeTokenizer::kTargetVocabularySize ||
-            tokenizer->vocabulary_size() != cfg.vocabulary_size) {
-            return env->NewStringUTF("Размер словаря модели и BPE-файла не совпадает. Нужна пара из одного запуска обучения.");
+            tokenizer->vocabulary_size() != cfg.vocabulary_size ||
+            cfg.initialization_seed != tokenizer->fingerprint()) {
+            return env->NewStringUTF("Checkpoint не соответствует этому BPE-словарю. Выбери обе части одной пары из одного запуска обучения.");
         }
 
         auto replacement = std::make_unique<queen::neural::Model>(std::move(loaded));
