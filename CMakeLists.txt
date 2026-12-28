@@ -48,6 +48,9 @@ if(QUEEN_BUILD_TESTS)
         add_test(NAME queen_knowledge_pipeline_tests
             COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_queen_knowledge_pipeline.py)
+        add_test(NAME queen_dialogue_curriculum_tests
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_queen_dialogue_curriculum.py)
     endif()
     add_executable(queen_smoke_test tests/smoke_test.cpp)
     target_link_libraries(queen_smoke_test PRIVATE queen_core)
