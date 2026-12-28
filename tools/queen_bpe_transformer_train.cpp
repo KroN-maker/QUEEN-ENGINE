@@ -179,13 +179,13 @@ void print_usage() {
     std::cerr
         << "Usage: queen_bpe_transformer_train <train.qtk> <validation.qtk> "
         << "<tokenizer.bpe> <checkpoint.ckpt> [epochs] [learning_rate] "
-        << "[mini_batch_size] [max_updates_per_run]\n";
+        << "[mini_batch_size] [max_updates_per_run] [reset_cursor_on_corpus_change]\n";
 }
 
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 5 || argc > 9) {
+    if (argc < 5 || argc > 10) {
         print_usage();
         return 2;
     }
@@ -199,6 +199,14 @@ int main(int argc, char** argv) {
         const float learning_rate = argc > 6 ? parse_learning_rate(argv[6]) : 0.001F;
         const std::uint64_t batch_arg = argc > 7 ? parse_unsigned(argv[7], "mini_batch_size") : 4U;
         const std::uint64_t max_updates = argc > 8 ? parse_unsigned(argv[8], "max_updates_per_run") : 0U;
+        bool reset_cursor_on_corpus_change = false;
+        if (argc > 9) {
+            const std::string reset_value(argv[9]);
+            if (reset_value != "true" && reset_value != "false") {
+                throw std::invalid_argument("reset_cursor_on_corpus_change must be true or false");
+            }
+            reset_cursor_on_corpus_change = reset_value == "true";
+        }
         if (epochs == 0U || epochs > 100000U) throw std::invalid_argument("epochs must be in [1, 100000]");
         if (batch_arg == 0U || batch_arg > 128U) throw std::invalid_argument("mini_batch_size must be in [1, 128]");
 
@@ -247,20 +255,29 @@ int main(int argc, char** argv) {
 
         auto progress = model->training_progress();
         if (progress.initialized) {
-            if (progress.corpus_fingerprint != fingerprint ||
+            const bool corpus_changed =
+                progress.corpus_fingerprint != fingerprint ||
                 progress.corpus_bytes != total_tokens ||
-                progress.training_bytes != train.ids.size()) {
-                throw std::runtime_error(
-                    "QUEEN BPE resume rejected: tokenized corpus or tokenizer changed. "
-                    "Use the same inputs or a new checkpoint path.");
-            }
-            if (progress.context_length != config.context_length ||
-                progress.mini_batch_size != batch_arg) {
+                progress.training_bytes != train.ids.size();
+            if (corpus_changed) {
+                if (!reset_cursor_on_corpus_change) {
+                    throw std::runtime_error(
+                        "QUEEN BPE resume rejected: tokenized corpus or tokenizer changed. "
+                        "Use the original inputs, set reset_cursor_on_corpus_change=true, "
+                        "or choose a new checkpoint path.");
+                }
+                // Preserve learned weights and AdamW moments, but restart only
+                // the cursor because it belongs to a different token stream.
+                model->set_training_progress({});
+                progress = {};
+            } else if (progress.context_length != config.context_length ||
+                       progress.mini_batch_size != batch_arg) {
                 throw std::runtime_error(
                     "QUEEN BPE resume rejected: context length and mini-batch size "
                     "must match the saved cursor.");
             }
-        } else {
+        }
+        if (!progress.initialized) {
             progress.initialized = true;
             progress.corpus_fingerprint = fingerprint;
             progress.corpus_bytes = total_tokens;
