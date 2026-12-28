@@ -63,6 +63,14 @@ The exam loads the model and matching tokenizer, checks Russian and English enco
 
 A tokenizer exam is not a language-understanding exam. A checkpoint that loads and generates text has not necessarily learned correct answers, dialogue structure, or memory. Use held-out loss/perplexity and separate behavioral tests before describing QUEEN as conversational.
 
+## KRONIX Android runtime
+
+The Android native runtime links the same BPE tokenizer source as the desktop trainer. In Settings → Brain, choose **Import BPE model 8192**. Select the matching .ckpt first, then the .bpe tokenizer from the same training artifact. The app validates both before storing the active pair in its private app files and SharedPreferences.
+
+On the next launch, KRONIX restores that saved checkpoint/tokenizer pair automatically. During generation it BPE-encodes the user prompt, runs the 8,192-row Transformer, masks reserved (not yet learned) IDs from sampling, and decodes generated IDs through the matching tokenizer. The legacy one-file 256-byte .ckpt import remains available and continues to use the byte tokenizer.
+
+Never mix a checkpoint from one training run with a tokenizer from another run: token IDs are defined by the exact merge table saved in the .bpe file.
+
 ## Limitations
 
 BPE reduces the number of model positions needed to represent common text pieces; it does not add knowledge by itself. The current model dimensions remain small (context 128, embedding 64, two Transformer layers). The size and quality of the bilingual corpus, the dialogue format, the number of updates, and measured validation behavior remain major limits. The BPE model begins with fresh random weights; the old byte-model weights are not resized or copied into it.
