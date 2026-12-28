@@ -27,14 +27,13 @@ std::string generate(const queen::neural::Model& model,
 
     for (std::size_t step = 0; step < count; ++step) {
         if (context.empty()) break;
-        const auto logits = model.forward(context);
-        if (logits.empty() ||
-            logits.back().size() != model.config().vocabulary_size) {
+        const auto logits = model.forward_last_logits(context);
+        if (logits.size() != model.config().vocabulary_size) {
             throw std::runtime_error("QUEEN BPE generation received invalid model logits");
         }
         std::vector<float> active_logits(
-            logits.back().begin(),
-            logits.back().begin() + tokenizer.active_vocabulary_size());
+            logits.begin(),
+            logits.begin() + tokenizer.active_vocabulary_size());
         const std::uint32_t next = queen::neural::sample_next_token(
             active_logits, context, random, sampling);
         generated.push_back(next);
