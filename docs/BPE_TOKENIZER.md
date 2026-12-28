@@ -49,7 +49,7 @@ Build using CMake and run the Python pipeline, then:
 
 Arguments after the checkpoint are: additional epochs, learning rate, mini-batch windows, maximum updates per run, and whether to reset the cursor if tokenized data changes.
 
-The BPE trainer saves a checkpoint after every completed optimizer batch. Checkpoint version 3 already stores model dimensions, trainable weights, AdamW moments, and the trainer cursor. The BPE workflow stores the tokenizer and checkpoint together as one artifact named queen-bpe-checkpoint.
+The BPE trainer saves a checkpoint after every completed optimizer batch. Checkpoint version 3 already stores model dimensions, trainable weights, AdamW moments, and the trainer cursor. The exact tokenizer-file FNV-1a fingerprint is also stored in the model initialization-seed field; the trainer, exam, and Android loader compare it before accepting a checkpoint/tokenizer pair. This fingerprint detects accidental mix-ups but is not a cryptographic security proof. The BPE workflow stores the tokenizer and checkpoint together as one artifact named queen-bpe-checkpoint.
 
 To resume, restore both files. The tokenizer is reused exactly, and the token-stream fingerprint is checked. If only the training corpus has changed, set reset_cursor_on_corpus_change=true to preserve weights and optimizer moments while restarting the cursor. If the tokenizer changes, the safest migration is a new checkpoint path and a new training run.
 
@@ -69,7 +69,7 @@ The Android native runtime links the same BPE tokenizer source as the desktop tr
 
 On the next launch, KRONIX restores that saved checkpoint/tokenizer pair automatically. During generation it BPE-encodes the user prompt, runs the 8,192-row Transformer, masks reserved (not yet learned) IDs from sampling, and decodes generated IDs through the matching tokenizer. The legacy one-file 256-byte .ckpt import remains available and continues to use the byte tokenizer.
 
-Never mix a checkpoint from one training run with a tokenizer from another run: token IDs are defined by the exact merge table saved in the .bpe file.
+Never mix a checkpoint from one training run with a tokenizer from another run: token IDs are defined by the exact merge table saved in the .bpe file. The app now rejects mismatched pairs using the stored tokenizer fingerprint, even when both files advertise an 8,192-ID vocabulary.
 
 ## Limitations
 
