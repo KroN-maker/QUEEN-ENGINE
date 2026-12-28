@@ -39,7 +39,7 @@ jobs:
         run: |
           cmake -S . -B build -DQUEEN_BUILD_TESTS=OFF -DQUEEN_BUILD_TOOLS=ON
           cmake --build build --target queen_model_exam --parallel 2
-      - name: Run all five checks on the saved checkpoint
+      - name: Run model, language, math, and context quality checks on saved weights
         run: |
           set -o pipefail
           ./build/queen_model_exam saved-model/queen_transformer.ckpt | tee queen-exam.txt
