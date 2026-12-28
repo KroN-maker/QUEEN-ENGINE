@@ -17,7 +17,18 @@ void write_u32(std::ofstream& output, std::uint32_t value) {
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 2) {
+        const queen::tokenizer::BpeTokenizer trained(argv[1]);
+        const std::string russian = "Привет, мир! QUEEN uses English too.";
+        const std::string english = "Hello, bilingual tokenizer.";
+        assert(trained.vocabulary_size() == 8192U);
+        assert(trained.active_vocabulary_size() >= 256U);
+        assert(trained.decode(trained.encode(russian)) == russian);
+        assert(trained.decode(trained.encode(english)) == english);
+        return 0;
+    }
+    assert(argc == 1);
     const auto path = std::filesystem::temp_directory_path() / "queen_bpe_tokenizer_test.model";
     {
         std::ofstream output(path, std::ios::binary | std::ios::trunc);
