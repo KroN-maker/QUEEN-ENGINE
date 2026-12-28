@@ -39,9 +39,9 @@ on:
         default: 4
         type: number
       max_updates_per_run:
-        description: "Pause after this many updates; 0 means no limit"
+        description: "Pause after this many updates; 0 means no limit. Default is a short 100-update batch to protect free minutes."
         required: true
-        default: 0
+        default: 100
         type: number
       resume:
         description: "Restore the newest BPE checkpoint and its matching tokenizer"
