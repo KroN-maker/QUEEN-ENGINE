@@ -96,6 +96,14 @@ jobs:
       - name: Checkout selected branch
         uses: actions/checkout@v6
 
+      - name: Generate original QUEEN dialogue, context and reasoning curriculum
+        if: ${{ inputs.use_tatoeba_cc0 }}
+        run: |
+          set -euo pipefail
+          python3 tools/queen_dialogue_curriculum.py \
+            --output build/queen-tatoeba-raw/dialogue-reasoning-cc0.txt \
+            --manifest build/queen-tatoeba-raw/sources.json
+
       - name: Prepare Tatoeba CC0 train and validation files
         if: ${{ inputs.use_tatoeba_cc0 }}
         run: |
