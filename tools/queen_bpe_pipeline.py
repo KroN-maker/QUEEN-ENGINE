@@ -171,6 +171,22 @@ def encode_segment(segment: bytes,
     return output
 
 
+
+def load_tokenizer(path: Path) -> list[tuple[int, int]]:
+    raw = path.read_bytes()
+    if len(raw) < 16:
+        raise ValueError(f"BPE tokenizer file is truncated: {path}")
+    magic, target, count = struct.unpack("<8sII", raw[:16])
+    if magic != BPE_MAGIC or target != TARGET_VOCAB or len(raw) != 16 + count * 8:
+        raise ValueError(f"BPE tokenizer file has an invalid header: {path}")
+    merges = [struct.unpack_from("<II", raw, 16 + index * 8)
+              for index in range(count)]
+    for rank, (left, right) in enumerate(merges):
+        new_token = BASE_VOCAB + rank
+        if left >= new_token or right >= new_token:
+            raise ValueError("BPE tokenizer merge references a token not created yet")
+    return merges
+
 def save_tokenizer(path: Path, merges: list[tuple[int, int]]) -> None:
     with path.open("wb") as stream:
         stream.write(struct.pack("<8sII", BPE_MAGIC, TARGET_VOCAB, len(merges)))
@@ -231,6 +247,7 @@ def main() -> int:
     parser.add_argument("--train-out", type=Path, required=True)
     parser.add_argument("--validation-out", type=Path, required=True)
     parser.add_argument("--tokenizer-out", type=Path, required=True)
+    parser.add_argument("--tokenizer-in", type=Path, help="reuse a previously trained tokenizer without changing token IDs")
     parser.add_argument("--manifest-out", type=Path)
     args = parser.parse_args()
 
@@ -244,11 +261,14 @@ def main() -> int:
         train_data = read_utf8(args.train)
         validation_data = read_utf8(args.validation)
 
-    merges = train_bpe(train_data)
+    merges = load_tokenizer(args.tokenizer_in) if args.tokenizer_in else train_bpe(train_data)
     args.tokenizer_out.parent.mkdir(parents=True, exist_ok=True)
     args.train_out.parent.mkdir(parents=True, exist_ok=True)
     args.validation_out.parent.mkdir(parents=True, exist_ok=True)
-    save_tokenizer(args.tokenizer_out, merges)
+    if not args.tokenizer_in:
+        save_tokenizer(args.tokenizer_out, merges)
+    else:
+        args.tokenizer_out.write_bytes(args.tokenizer_in.read_bytes())
     train_tokens = encode_file(train_data, args.train_out, merges)
     validation_tokens = encode_file(validation_data, args.validation_out, merges)
 
