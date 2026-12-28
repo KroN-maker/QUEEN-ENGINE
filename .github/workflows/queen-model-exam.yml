@@ -23,7 +23,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh run download 52122781610 --name queen-checkpoint --dir saved-model --repo "$GITHUB_REPOSITORY"
+          training_run_id="$(gh run list --workflow queen-cloud-trainer.yml --branch main --status success --limit 20 --json databaseId --jq '.[0].databaseId')"
+          if [ -z "$training_run_id" ] || [ "$training_run_id" = "null" ]; then
+            echo "::error::No successful QUEEN Cloud Trainer run with a saved checkpoint was found."
+            exit 1
+          fi
+          echo "Restoring the newest successful QUEEN training run: $training_run_id"
+          gh run download "$training_run_id" --name queen-checkpoint --dir saved-model --repo "$GITHUB_REPOSITORY"
           test -s saved-model/queen_transformer.ckpt
       - name: Configure and build the model exam
         run: |
