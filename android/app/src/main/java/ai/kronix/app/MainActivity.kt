@@ -1,6 +1,7 @@
 package ai.kronix.app
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -39,6 +40,7 @@ class MainActivity : Activity() {
     private lateinit var progress: ProgressBar
     private lateinit var progressLabel: TextView
     private var sidebarVisible = true
+    private var remoteApiKey: String? = null
     private val worker = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -197,6 +199,13 @@ class MainActivity : Activity() {
         }
         val importParams = LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) }
         headerLine.addView(importButton, importParams)
+        val cloudButton = action("☁", false).apply {
+            textSize = 15f
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            setOnClickListener { configureRemoteBackend() }
+        }
+        val cloudParams = LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) }
+        headerLine.addView(cloudButton, cloudParams)
         modelHeader.addView(headerLine)
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
@@ -249,7 +258,7 @@ class MainActivity : Activity() {
         }
         composer.addView(send, LinearLayout.LayoutParams(-2, dp(44)))
         composerShell.addView(composer)
-        val note = label("KRONIX использует локальные веса QUEEN. Ответы зависят от обучения модели.", 10f, secondaryText)
+        val note = label("Локальная QUEEN или подключаемый удалённый GPT-OSS 20B.", 10f, secondaryText)
         note.setPadding(dp(4), dp(5), dp(4), 0)
         composerShell.addView(note)
         val composerParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
@@ -317,23 +326,83 @@ class MainActivity : Activity() {
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
             .hideSoftInputFromWindow(input.windowToken, 0)
         addMessage("ВЫ", prompt, true)
-        if (!nativeHasModel()) {
-            addMessage("KRONIX", "Сначала скачайте или импортируйте checkpoint QUEEN. Сейчас приложение не подключается к сторонним ИИ.", false)
+        val remote = remoteClientOrNull()
+        if (!nativeHasModel() && remote == null) {
+            addMessage("KRONIX", "Скачайте локальную QUEEN или настройте свой HTTPS-сервер GPT-OSS 20B кнопкой ☁.", false)
             return
         }
-        addMessage("QUEEN", "Думаю…", false)
+        val engineLabel = if (remote != null) "QUEEN · GPT-OSS 20B" else "QUEEN · локальная"
+        addMessage(engineLabel, "Думаю…", false)
         val placeholderIndex = messages.childCount - 1
         worker.execute {
-            val answer = try { nativeGenerate(prompt, 96) } catch (e: Exception) {
+            val answer = try {
+                if (remote != null) remote.reply(prompt) else nativeGenerate(prompt, 96)
+            } catch (e: Exception) {
                 "Ошибка генерации: ${e.message ?: "неизвестная ошибка"}"
             }
             mainHandler.post {
                 if (placeholderIndex in 0 until messages.childCount) {
                     messages.removeViewAt(placeholderIndex)
                 }
-                addMessage("QUEEN", answer, false)
+                addMessage(engineLabel, answer, false)
             }
         }
+    }
+
+    private fun remoteClientOrNull(): GptOssClient? {
+        val prefs = getSharedPreferences("queen_remote", Context.MODE_PRIVATE)
+        val endpoint = prefs.getString("base_url", "").orEmpty().trim()
+        if (endpoint.isBlank()) return null
+        val model = prefs.getString("model", GptOssClient.DEFAULT_MODEL).orEmpty()
+        return GptOssClient(endpoint, model, remoteApiKey).takeIf { it.isConfigured() }
+    }
+
+    private fun configureRemoteBackend() {
+        val prefs = getSharedPreferences("queen_remote", Context.MODE_PRIVATE)
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+        }
+        val endpoint = EditText(this).apply {
+            hint = "HTTPS URL, например https://server.example/v1"
+            setSingleLine(true)
+            setText(prefs.getString("base_url", ""))
+        }
+        val model = EditText(this).apply {
+            hint = "Имя модели"
+            setSingleLine(true)
+            setText(prefs.getString("model", GptOssClient.DEFAULT_MODEL))
+        }
+        val key = EditText(this).apply {
+            hint = "Токен сервера (необязательно)"
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        form.addView(endpoint)
+        form.addView(model)
+        form.addView(key)
+        AlertDialog.Builder(this)
+            .setTitle("Удалённый мозг QUEEN")
+            .setMessage("Укажи адрес собственного GPT-OSS сервера. Само подключение не запускает платный хостинг. Токен хранится только в памяти приложения до его закрытия.")
+            .setView(form)
+            .setNegativeButton("Отмена", null)
+            .setNeutralButton("Отключить") { _, _ ->
+                prefs.edit().remove("base_url").apply()
+                remoteApiKey = null
+                status.text = if (nativeHasModel()) "QUEEN · локальная" else "Удалённый сервер отключён"
+            }
+            .setPositiveButton("Сохранить") { _, _ ->
+                val url = endpoint.text.toString().trim().trimEnd('/')
+                val modelName = model.text.toString().trim().ifBlank { GptOssClient.DEFAULT_MODEL }
+                if (url.startsWith("https://")) {
+                    prefs.edit().putString("base_url", url).putString("model", modelName).apply()
+                    remoteApiKey = key.text.toString().trim().ifBlank { null }
+                    status.text = "GPT-OSS настроен · сервер проверится при первом сообщении"
+                } else {
+                    status.text = "Нужен HTTPS-адрес собственного сервера"
+                }
+            }
+            .show()
     }
 
     private fun downloadQueen() {
