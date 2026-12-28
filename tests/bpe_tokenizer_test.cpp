@@ -85,6 +85,7 @@ int main(int argc, char** argv) {
     assert(tokenizer.vocabulary_size() == 8192U);
     assert(tokenizer.active_vocabulary_size() == 257U);
     assert(tokenizer.merge_count() == 1U);
+    assert(tokenizer.fingerprint() != 0U);
 
     const std::string mixed = "hello — привет! Hello, world.";
     const auto ids = tokenizer.encode(mixed);
