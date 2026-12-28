@@ -19,6 +19,7 @@ add_library(queen_core STATIC
     ${QUEEN_ROOT}/src/neural/model.cpp
     ${QUEEN_ROOT}/src/neural/sampling.cpp
     ${QUEEN_ROOT}/src/tokenizer/byte_tokenizer.cpp
+    ${QUEEN_ROOT}/src/tokenizer/bpe_tokenizer.cpp
 )
 target_include_directories(queen_core PUBLIC ${QUEEN_ROOT}/include)
 target_compile_features(queen_core PUBLIC cxx_std_20)
