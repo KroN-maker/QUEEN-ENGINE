@@ -60,8 +60,9 @@ int main(int argc, char** argv) {
         const queen::tokenizer::BpeTokenizer tokenizer(argv[2]);
         auto model = queen::neural::Model::load(checkpoint_path);
         if (model.config().vocabulary_size != tokenizer.vocabulary_size() ||
-            tokenizer.vocabulary_size() != queen::tokenizer::BpeTokenizer::kTargetVocabularySize) {
-            throw std::runtime_error("QUEEN BPE checkpoint and tokenizer vocabulary sizes do not match");
+            tokenizer.vocabulary_size() != queen::tokenizer::BpeTokenizer::kTargetVocabularySize ||
+            model.config().initialization_seed != tokenizer.fingerprint()) {
+            throw std::runtime_error("QUEEN BPE checkpoint does not match this tokenizer file");
         }
 
         const std::string russian = "Привет, QUEEN! Проверка русского языка.";
