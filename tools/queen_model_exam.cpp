@@ -39,6 +39,16 @@ std::string safe_utf8(const std::string& input) {
     return out;
 }
 
+double repeated_byte_ratio(const std::string& value) {
+    if (value.empty()) return 0.0;
+    bool seen[256] = {};
+    std::size_t unique = 0;
+    for (unsigned char byte : value) {
+        if (!seen[byte]) { seen[byte] = true; ++unique; }
+    }
+    return 1.0 - static_cast<double>(unique) / static_cast<double>(value.size());
+}
+
 std::string generate(const queen::neural::Model& model, const std::string& prompt,
                      std::size_t count) {
     std::vector<std::uint32_t> context;
@@ -87,13 +97,27 @@ int main(int argc, char** argv) {
             {"CHECK_2_FREE_GENERATION", "Once upon a time", 96},
             {"CHECK_3_SENTENCE_COMPLETION", "Привет! Меня зовут", 80},
             {"CHECK_4_MATH", "Сколько будет 2 + 2? Ответ:", 48},
-            {"CHECK_5_QUESTION_ANSWER", "Что такое искусственный интеллект? Ответ:", 96}
+            {"CHECK_5_QUESTION_ANSWER", "Что такое искусственный интеллект? Ответ:", 96},
+            {"CHECK_6_CONTEXT_RETENTION", "Факт: Аня любит синий цвет. Ответь одним словом. Цвет Ани:", 24}
         };
         for (const auto& test : cases) {
             const auto generated = generate(model, test.prompt, test.bytes);
             std::cout << test.label << "=DONE\n"
                       << "prompt=" << test.prompt << '\n'
-                      << "completion=" << safe_utf8(generated) << "\n---\n";
+                      << "completion=" << safe_utf8(generated) << '\n'
+                      << "repeated_byte_ratio=" << std::fixed << std::setprecision(3)
+                      << repeated_byte_ratio(generated) << '\n';
+            if (std::string(test.label) == "CHECK_4_MATH") {
+                std::cout << "math_expected_answer_4="
+                          << (generated.find('4') != std::string::npos ? "PASS" : "FAIL")
+                          << '\n';
+            }
+            if (std::string(test.label) == "CHECK_6_CONTEXT_RETENTION") {
+                std::cout << "context_expected_answer_blue="
+                          << (generated.find("синий") != std::string::npos ? "PASS" : "FAIL")
+                          << '\n';
+            }
+            std::cout << "---\n";
         }
         std::cout << "EXAM_FINISHED=true\n";
         return 0;
