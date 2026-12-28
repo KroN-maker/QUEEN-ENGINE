@@ -37,6 +37,7 @@ int main() {
 
     queen::neural::Model model({32, 16, 16, 2, 4, 1234});
     const auto logits = model.forward({1, 2, 3});
+    assert(model.forward_last_logits({1, 2, 3}) == logits.back());
     assert(logits.size() == 3);
     assert(logits[0].size() == 32);
     for (const auto& row : logits) {
