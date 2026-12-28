@@ -62,6 +62,20 @@ if(QUEEN_BUILD_TESTS)
         add_test(NAME queen_bpe_pipeline_tests
             COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_queen_bpe_pipeline.py)
+        add_test(NAME queen_bpe_fixture_generate
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tools/queen_bpe_pipeline.py
+                --single ${CMAKE_CURRENT_SOURCE_DIR}/data/demo_transformer_corpus.txt
+                --tokenizer-out ${CMAKE_CURRENT_BINARY_DIR}/queen_bpe_fixture/tokenizer.bpe
+                --train-out ${CMAKE_CURRENT_BINARY_DIR}/queen_bpe_fixture/train.qtk
+                --validation-out ${CMAKE_CURRENT_BINARY_DIR}/queen_bpe_fixture/validation.qtk)
+        set_tests_properties(queen_bpe_fixture_generate PROPERTIES
+            FIXTURES_SETUP queen_bpe_fixture)
+        add_test(NAME queen_bpe_tokenizer_integration
+            COMMAND $<TARGET_FILE:queen_bpe_tokenizer_test>
+                ${CMAKE_CURRENT_BINARY_DIR}/queen_bpe_fixture/tokenizer.bpe)
+        set_tests_properties(queen_bpe_tokenizer_integration PROPERTIES
+            FIXTURES_REQUIRED queen_bpe_fixture)
     endif()
     add_executable(queen_bpe_tokenizer_test tests/bpe_tokenizer_test.cpp)
     target_link_libraries(queen_bpe_tokenizer_test PRIVATE queen_core)
