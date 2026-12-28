@@ -50,3 +50,5 @@ jobs:
           name: queen-model-exam-report
           path: queen-exam.txt
           retention-days: 30
+
+# Trigger a fresh saved-checkpoint exam when this workflow definition is updated.
