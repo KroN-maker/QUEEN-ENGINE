@@ -79,6 +79,32 @@ if(QUEEN_BUILD_TESTS)
                 ${CMAKE_CURRENT_SOURCE_DIR}/data/demo_transformer_corpus.txt)
         set_tests_properties(queen_bpe_tokenizer_integration PROPERTIES
             FIXTURES_REQUIRED queen_bpe_fixture)
+        add_test(NAME queen_bpe_train_smoke
+            COMMAND $<TARGET_FILE:queen_bpe_transformer_train>
+                ${CMAKE_CURRENT_BINARY_DIR}/queen_bpe_fixture/train.qtk
+                ${CMAKE_CURRENT_BINARY_DIR}/queen_bpe_fixture/validation.qtk
+                ${CMAKE_CURRENT_BINARY_DIR}/queen_bpe_fixture/tokenizer.bpe
+                ${CMAKE_CURRENT_BINARY_DIR}/queen_bpe_fixture/queen_bpe_smoke.ckpt
+                1 0.001 4 0 false)
+        set_tests_properties(queen_bpe_train_smoke PROPERTIES
+            FIXTURES_REQUIRED queen_bpe_fixture
+            FIXTURES_SETUP queen_bpe_checkpoint)
+        add_test(NAME queen_bpe_resume_smoke
+            COMMAND $<TARGET_FILE:queen_bpe_transformer_train>
+                ${CMAKE_CURRENT_BINARY_DIR}/queen_bpe_fixture/train.qtk
+                ${CMAKE_CURRENT_BINARY_DIR}/queen_bpe_fixture/validation.qtk
+                ${CMAKE_CURRENT_BINARY_DIR}/queen_bpe_fixture/tokenizer.bpe
+                ${CMAKE_CURRENT_BINARY_DIR}/queen_bpe_fixture/queen_bpe_smoke.ckpt
+                1 0.001 4 0 false)
+        set_tests_properties(queen_bpe_resume_smoke PROPERTIES
+            FIXTURES_REQUIRED queen_bpe_checkpoint
+            FIXTURES_SETUP queen_bpe_checkpoint_resumed)
+        add_test(NAME queen_bpe_exam_smoke
+            COMMAND $<TARGET_FILE:queen_bpe_model_exam>
+                ${CMAKE_CURRENT_BINARY_DIR}/queen_bpe_fixture/queen_bpe_smoke.ckpt
+                ${CMAKE_CURRENT_BINARY_DIR}/queen_bpe_fixture/tokenizer.bpe)
+        set_tests_properties(queen_bpe_exam_smoke PROPERTIES
+            FIXTURES_REQUIRED queen_bpe_checkpoint_resumed)
     endif()
     add_executable(queen_bpe_tokenizer_test tests/bpe_tokenizer_test.cpp)
     target_link_libraries(queen_bpe_tokenizer_test PRIVATE queen_core)
