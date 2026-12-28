@@ -21,6 +21,8 @@ public:
     [[nodiscard]] std::uint32_t vocabulary_size() const noexcept;
     [[nodiscard]] std::uint32_t active_vocabulary_size() const noexcept;
     [[nodiscard]] std::uint32_t merge_count() const noexcept;
+    // Stable FNV-1a identity of the complete tokenizer file for checkpoint pairing.
+    [[nodiscard]] std::uint64_t fingerprint() const noexcept;
 
 private:
     struct Merge {
@@ -31,6 +33,7 @@ private:
     std::uint32_t vocabulary_size_ = kTargetVocabularySize;
     std::vector<Merge> merges_;
     std::vector<std::string> token_bytes_;
+    std::uint64_t fingerprint_ = 0;
 };
 
 } // namespace queen::tokenizer
