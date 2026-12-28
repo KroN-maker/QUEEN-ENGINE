@@ -57,11 +57,11 @@ if(QUEEN_BUILD_TESTS)
             COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_queen_knowledge_pipeline.py)
         add_test(NAME queen_dialogue_curriculum_tests
-            COMMAND \${Python3_EXECUTABLE}
-                \${CMAKE_CURRENT_SOURCE_DIR}/tests/test_queen_dialogue_curriculum.py)
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_queen_dialogue_curriculum.py)
         add_test(NAME queen_bpe_pipeline_tests
-            COMMAND \${Python3_EXECUTABLE}
-                \${CMAKE_CURRENT_SOURCE_DIR}/tests/test_queen_bpe_pipeline.py)
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_queen_bpe_pipeline.py)
     endif()
     add_executable(queen_bpe_tokenizer_test tests/bpe_tokenizer_test.cpp)
     target_link_libraries(queen_bpe_tokenizer_test PRIVATE queen_core)
