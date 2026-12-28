@@ -17,6 +17,7 @@ add_library(queen_core STATIC
     ${QUEEN_ROOT}/src/neural/attention_block.cpp
     ${QUEEN_ROOT}/src/neural/transformer_layer_block.cpp
     ${QUEEN_ROOT}/src/neural/model.cpp
+    ${QUEEN_ROOT}/src/neural/sampling.cpp
     ${QUEEN_ROOT}/src/tokenizer/byte_tokenizer.cpp
 )
 target_include_directories(queen_core PUBLIC ${QUEEN_ROOT}/include)

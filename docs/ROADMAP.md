@@ -41,6 +41,7 @@
 ## Milestone 4 — useful assistant behavior
 - [ ] Curated instruction examples with rights/provenance checks.
 - [ ] Conversation templates, context management, stop conditions.
+- [x] Configurable top-k/temperature sampling with no-repeat n-gram protection in C++ and Android inference.
 - [ ] Tool calling with explicit schemas and permission boundaries.
 - [ ] Safety and reliability evaluations.
 

@@ -18,6 +18,7 @@ add_library(queen_core
     src/neural/attention_block.cpp
     src/neural/transformer_layer_block.cpp
     src/neural/model.cpp
+    src/neural/sampling.cpp
     src/tokenizer/byte_tokenizer.cpp
 )
 target_include_directories(queen_core PUBLIC include)
@@ -115,6 +116,10 @@ if(QUEEN_BUILD_TESTS)
     add_executable(queen_bigram_training_test tests/bigram_training_test.cpp)
     target_link_libraries(queen_bigram_training_test PRIVATE queen_core)
     add_test(NAME queen_bigram_training_test COMMAND queen_bigram_training_test)
+
+    add_executable(queen_sampling_test tests/sampling_test.cpp)
+    target_link_libraries(queen_sampling_test PRIVATE queen_core)
+    add_test(NAME queen_sampling_test COMMAND queen_sampling_test)
 
     if(QUEEN_BUILD_TOOLS)
         add_test(NAME queen_train_demo

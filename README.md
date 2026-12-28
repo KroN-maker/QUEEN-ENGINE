@@ -16,6 +16,8 @@ QUEEN Transformer Exact Resume Trainer 4.0 reads UTF-8 byte corpora in context-s
 
 QUEEN also contains a separate trainable byte-level bigram baseline and explicit correction memory. The bigram model is a tiny next-byte statistical baseline, not a capable conversational AI. The Transformer is trainable from random initialization, but it has not yet been trained on a large, curated language corpus and must not be presented as a capable assistant.
 
+The inference path now uses top-k/temperature sampling and a no-repeat n-gram constraint in the KRONIX Android adapter. This can reduce greedy-generation loops, but it does not add knowledge or fix weak model weights. See [docs/GENERATION.md](docs/GENERATION.md).
+
 ## Transformer training
 
 Build with CMake and run:
