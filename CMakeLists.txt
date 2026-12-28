@@ -20,6 +20,7 @@ add_library(queen_core
     src/neural/model.cpp
     src/neural/sampling.cpp
     src/tokenizer/byte_tokenizer.cpp
+    src/tokenizer/bpe_tokenizer.cpp
 )
 target_include_directories(queen_core PUBLIC include)
 target_compile_features(queen_core PUBLIC cxx_std_20)
@@ -34,6 +35,12 @@ if(QUEEN_BUILD_TOOLS)
 
     add_executable(queen_model_exam tools/queen_model_exam.cpp)
     target_link_libraries(queen_model_exam PRIVATE queen_core)
+
+    add_executable(queen_bpe_transformer_train tools/queen_bpe_transformer_train.cpp)
+    target_link_libraries(queen_bpe_transformer_train PRIVATE queen_core)
+
+    add_executable(queen_bpe_model_exam tools/queen_bpe_model_exam.cpp)
+    target_link_libraries(queen_bpe_model_exam PRIVATE queen_core)
 endif()
 
 if(QUEEN_BUILD_TESTS)
@@ -50,9 +57,16 @@ if(QUEEN_BUILD_TESTS)
             COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_queen_knowledge_pipeline.py)
         add_test(NAME queen_dialogue_curriculum_tests
-            COMMAND ${Python3_EXECUTABLE}
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_queen_dialogue_curriculum.py)
+            COMMAND \${Python3_EXECUTABLE}
+                \${CMAKE_CURRENT_SOURCE_DIR}/tests/test_queen_dialogue_curriculum.py)
+        add_test(NAME queen_bpe_pipeline_tests
+            COMMAND \${Python3_EXECUTABLE}
+                \${CMAKE_CURRENT_SOURCE_DIR}/tests/test_queen_bpe_pipeline.py)
     endif()
+    add_executable(queen_bpe_tokenizer_test tests/bpe_tokenizer_test.cpp)
+    target_link_libraries(queen_bpe_tokenizer_test PRIVATE queen_core)
+    add_test(NAME queen_bpe_tokenizer_test COMMAND queen_bpe_tokenizer_test)
+
     add_executable(queen_smoke_test tests/smoke_test.cpp)
     target_link_libraries(queen_smoke_test PRIVATE queen_core)
     add_test(NAME queen_smoke_test COMMAND queen_smoke_test)
