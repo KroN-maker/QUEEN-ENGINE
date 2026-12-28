@@ -38,6 +38,8 @@ class MainActivity : Activity() {
     private var attachedPhoto: File? = null
     private var codeMode = false
     private var downloading = false
+    private var pendingBpeCheckpoint: File? = null
+    private var pendingBpeStem: String? = null
     private val worker = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val bg = Color.rgb(17, 18, 20)
@@ -49,15 +51,20 @@ class MainActivity : Activity() {
     private val prefsName = "kronix_offline"
     private val historyKey = "chat_history"
     private val modelName = "queen-model.ckpt"
+    private val bpeCheckpointPrefix = "queen_bpe_import_"
+    private val bpeTokenizerSuffix = ".bpe"
     private val libraryDir by lazy { File(filesDir, "library").apply { mkdirs() } }
 
     private external fun nativeLoadModel(path: String): String
+    private external fun nativeLoadBpeModel(checkpointPath: String, tokenizerPath: String): String
     private external fun nativeGenerate(prompt: String, maxTokens: Int): String
     private external fun nativeHasModel(): Boolean
 
     companion object {
         private const val PICK_MODEL = 41
         private const val PICK_PHOTO = 42
+        private const val PICK_BPE_CHECKPOINT = 43
+        private const val PICK_BPE_TOKENIZER = 44
         init { System.loadLibrary("kronix_jni") }
     }
 
@@ -66,8 +73,16 @@ class MainActivity : Activity() {
         window.statusBarColor = bg
         window.navigationBarColor = bg
         showChat()
+        val settings = getSharedPreferences(prefsName, MODE_PRIVATE)
+        val bpeCheckpointName = settings.getString("active_bpe_checkpoint", null)
+        val bpeTokenizerName = settings.getString("active_bpe_tokenizer", null)
+        val bpeCheckpoint = bpeCheckpointName?.let { File(filesDir, it) }
+        val bpeTokenizer = bpeTokenizerName?.let { File(filesDir, it) }
         val model = File(filesDir, modelName)
-        if (model.exists()) {
+        if (bpeCheckpoint?.isFile == true && bpeTokenizer?.isFile == true) {
+            status.text = nativeLoadBpeModel(bpeCheckpoint.absolutePath, bpeTokenizer.absolutePath)
+            if (nativeHasModel()) addMessage("QUEEN", "Новая BPE-модель загружена. Чат работает локально.", false, false)
+        } else if (model.exists()) {
             status.text = nativeLoadModel(model.absolutePath)
             if (nativeHasModel()) addMessage("QUEEN", "Я загружена на этом устройстве. Чат работает локально.", false, false)
         } else {
@@ -228,6 +243,14 @@ class MainActivity : Activity() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*" }
         startActivityForResult(intent, PICK_MODEL)
     }
+    private fun chooseBpeCheckpoint() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*" }
+        startActivityForResult(intent, PICK_BPE_CHECKPOINT)
+    }
+    private fun chooseBpeTokenizer() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*" }
+        startActivityForResult(intent, PICK_BPE_TOKENIZER)
+    }
     @Deprecated("Document picker callback")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
@@ -252,6 +275,44 @@ class MainActivity : Activity() {
                     val result = nativeLoadModel(dest.absolutePath)
                     mainHandler.post { status.text = result; toast(if (nativeHasModel()) "QUEEN загружена" else result); showBrain() }
                 } catch (e: Exception) { mainHandler.post { toast("Ошибка импорта: ${e.message}") } }
+            }
+        } else if (requestCode == PICK_BPE_CHECKPOINT) {
+            worker.execute {
+                try {
+                    val stem = bpeCheckpointPrefix + System.currentTimeMillis()
+                    val dest = File(filesDir, "$stem.ckpt")
+                    contentResolver.openInputStream(uri)?.use { src -> dest.outputStream().buffered().use { src.copyTo(it) } } ?: error("Не удалось открыть BPE checkpoint")
+                    check(dest.length() > 56L) { "BPE checkpoint пуст или повреждён" }
+                    pendingBpeCheckpoint = dest
+                    pendingBpeStem = stem
+                    mainHandler.post {
+                        toast("Checkpoint принят. Теперь выбери соответствующий файл .bpe из того же архива.")
+                        chooseBpeTokenizer()
+                    }
+                } catch (e: Exception) { mainHandler.post { toast("Ошибка импорта checkpoint: ${e.message}") } }
+            }
+        } else if (requestCode == PICK_BPE_TOKENIZER) {
+            val checkpoint = pendingBpeCheckpoint
+            val stem = pendingBpeStem
+            if (checkpoint == null || stem == null) {
+                toast("Сначала выбери BPE checkpoint .ckpt")
+                return
+            }
+            worker.execute {
+                try {
+                    val tokenizerFile = File(filesDir, "$stem.bpe")
+                    contentResolver.openInputStream(uri)?.use { src -> tokenizerFile.outputStream().buffered().use { src.copyTo(it) } } ?: error("Не удалось открыть BPE-словарь")
+                    check(tokenizerFile.length() >= 16L) { "BPE-словарь пуст или повреждён" }
+                    val result = nativeLoadBpeModel(checkpoint.absolutePath, tokenizerFile.absolutePath)
+                    check(result.startsWith("Новая BPE-модель QUEEN загружена")) { result }
+                    getSharedPreferences(prefsName, MODE_PRIVATE).edit()
+                        .putString("active_bpe_checkpoint", checkpoint.name)
+                        .putString("active_bpe_tokenizer", tokenizerFile.name)
+                        .apply()
+                    pendingBpeCheckpoint = null
+                    pendingBpeStem = null
+                    mainHandler.post { status.text = result; toast("BPE-модель QUEEN загружена"); showBrain() }
+                } catch (e: Exception) { mainHandler.post { toast("Ошибка загрузки BPE-пары: ${e.message}") } }
             }
         }
     }
@@ -296,8 +357,10 @@ class MainActivity : Activity() {
         content.addView(download, LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(10) })
         val import = card()
         import.addView(text("Уже есть файл модели?", 15f, primaryText, true))
-        import.addView(text("Можно импортировать .ckpt из памяти телефона.", 12f, secondaryText).apply { setPadding(0,dp(4),0,dp(10)) })
-        import.addView(pill("Выбрать файл .ckpt", true).apply { setOnClickListener { chooseModel() } })
+        import.addView(text("Старая byte-модель: один файл .ckpt (256 байт-токенов).", 12f, secondaryText).apply { setPadding(0,dp(4),0,dp(10)) })
+        import.addView(pill("Импортировать старую .ckpt").apply { setOnClickListener { chooseModel() } })
+        import.addView(text("Новая BPE-модель: сначала выбери checkpoint .ckpt, затем соответствующий словарь .bpe из того же запуска обучения.", 12f, secondaryText).apply { setPadding(0,dp(12),0,dp(8)) })
+        import.addView(pill("Импортировать BPE-модель 8192", true).apply { setOnClickListener { chooseBpeCheckpoint() } })
         content.addView(import, LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(10) })
         content.addView(pill("Библиотека памяти").apply { setOnClickListener { showLibrary() } }, LinearLayout.LayoutParams(-2,-2).apply { topMargin=dp(12) })
         content.addView(pill("Назад в чат").apply { setOnClickListener { showChat() } }, LinearLayout.LayoutParams(-2,-2).apply { topMargin=dp(8) })
