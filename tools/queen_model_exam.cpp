@@ -75,10 +75,10 @@ std::string generate(const queen::neural::Model& model, const std::string& promp
     const queen::neural::SamplingConfig sampling_config{0.8F, 24U, 5U};
     for (std::size_t step = 0; step < count; ++step) {
         if (context.empty()) break;
-        const auto logits = model.forward(context);
-        if (logits.empty() || logits.back().empty()) throw std::runtime_error("empty model logits");
+        const auto logits = model.forward_last_logits(context);
+        if (logits.empty()) throw std::runtime_error("empty model logits");
         const auto next = queen::neural::sample_next_token(
-            logits.back(), context, random, sampling_config);
+            logits, context, random, sampling_config);
         result.push_back(static_cast<char>(next));
         context.push_back(next);
         if (context.size() > model.config().context_length) context.erase(context.begin());
