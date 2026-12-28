@@ -235,7 +235,7 @@ void print_usage() {
     std::cerr
         << "Usage: queen_transformer_train <corpus.txt> <checkpoint.ckpt> [training options...]\n"
         << "   or: queen_transformer_train --separate <train.txt> <validation.txt> <checkpoint.ckpt> [training options...]\n"
-        << "Options: [epochs] [learning_rate] [checkpoint_every_steps] [beta1] [beta2] [epsilon] [weight_decay] [mini_batch_size] [max_updates_per_run]\n"
+        << "Options: [epochs] [learning_rate] [checkpoint_every_steps] [beta1] [beta2] [epsilon] [weight_decay] [mini_batch_size] [max_updates_per_run] [reset_cursor_on_corpus_change]\n"
         << "Separate mode validates only on validation.txt; it is never used for weight updates.\n";
 }
 
@@ -243,8 +243,8 @@ void print_usage() {
 
 int main(int argc, char** argv) {
     const bool separate_partitions = argc > 1 && std::string(argv[1]) == "--separate";
-    if ((!separate_partitions && (argc < 3 || argc > 12)) ||
-        (separate_partitions && (argc < 5 || argc > 14))) {
+    if ((!separate_partitions && (argc < 3 || argc > 13)) ||
+        (separate_partitions && (argc < 5 || argc > 15))) {
         print_usage();
         return 2;
     }
@@ -273,6 +273,16 @@ int main(int argc, char** argv) {
             static_cast<std::uint32_t>(mini_batch_size_arg);
         const std::uint64_t max_updates_per_run =
             argc > option_base + 8 ? parse_unsigned(argv[option_base + 8], "max_updates_per_run") : 0U;
+
+        bool reset_cursor_on_corpus_change = false;
+        if (argc > option_base + 9) {
+            const std::string reset_value(argv[option_base + 9]);
+            if (reset_value != "true" && reset_value != "false") {
+                throw std::invalid_argument(
+                    "reset_cursor_on_corpus_change must be true or false");
+            }
+            reset_cursor_on_corpus_change = reset_value == "true";
+        }
 
         if (epochs == 0U || epochs > 100000U) {
             throw std::invalid_argument("epochs must be in [1, 100000]");
@@ -325,15 +335,28 @@ int main(int argc, char** argv) {
         }
 
         queen::neural::TrainingProgress progress = model->training_progress();
-        const bool exact_resume = progress.initialized;
+        bool exact_resume = progress.initialized;
+        bool cursor_reset_for_new_corpus = false;
         if (exact_resume) {
             if (progress.corpus_fingerprint != corpus_fingerprint ||
                 progress.corpus_bytes != file_size ||
                 progress.training_bytes != training_end) {
-                throw std::runtime_error(
-                    "QUEEN resume rejected: corpus content or train/validation split changed. "
-                    "Use the original corpus or choose a new checkpoint path.");
+                if (!reset_cursor_on_corpus_change) {
+                    throw std::runtime_error(
+                        "QUEEN resume rejected: corpus content or train/validation split changed. "
+                        "Use the original corpus, set reset_cursor_on_corpus_change=true, "
+                        "or choose a new checkpoint path.");
+                }
+                // Keep learned weights and AdamW moments, but start a new
+                // deterministic pass because the previous byte cursor belongs
+                // to a different corpus. The old checkpoint artifact remains
+                // available in the previous Actions run.
+                model->set_training_progress({});
+                progress = {};
+                exact_resume = false;
+                cursor_reset_for_new_corpus = true;
             }
+        }
             if (progress.context_length != config.context_length ||
                 progress.mini_batch_size != mini_batch_size) {
                 throw std::runtime_error(
@@ -378,6 +401,7 @@ int main(int argc, char** argv) {
                   << "epochs_to_run=" << epochs << '\n'
                   << "resume=" << (checkpoint_exists ? "true" : "false") << '\n'
                   << "exact_resume=" << (exact_resume ? "true" : "false") << '\n'
+                  << "cursor_reset_for_new_corpus=" << (cursor_reset_for_new_corpus ? "true" : "false") << '\n'
                   << "resume_epoch=" << progress.next_epoch << '\n'
                   << "resume_offset=" << progress.next_offset << '\n'
                   << "starting_training_step=" << model->training_steps() << '\n'
