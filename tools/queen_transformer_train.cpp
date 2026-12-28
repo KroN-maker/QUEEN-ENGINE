@@ -338,9 +338,11 @@ int main(int argc, char** argv) {
         bool exact_resume = progress.initialized;
         bool cursor_reset_for_new_corpus = false;
         if (exact_resume) {
-            if (progress.corpus_fingerprint != corpus_fingerprint ||
+            const bool corpus_changed =
+                progress.corpus_fingerprint != corpus_fingerprint ||
                 progress.corpus_bytes != file_size ||
-                progress.training_bytes != training_end) {
+                progress.training_bytes != training_end;
+            if (corpus_changed) {
                 if (!reset_cursor_on_corpus_change) {
                     throw std::runtime_error(
                         "QUEEN resume rejected: corpus content or train/validation split changed. "
@@ -355,15 +357,15 @@ int main(int argc, char** argv) {
                 progress = {};
                 exact_resume = false;
                 cursor_reset_for_new_corpus = true;
-            }
-        }
-            if (progress.context_length != config.context_length ||
-                progress.mini_batch_size != mini_batch_size) {
+            } else if (progress.context_length != config.context_length ||
+                       progress.mini_batch_size != mini_batch_size) {
                 throw std::runtime_error(
                     "QUEEN resume rejected: context_length and mini_batch_size must match "
                     "the saved training cursor.");
             }
-        } else {
+        }
+
+        if (!exact_resume) {
             progress.initialized = true;
             progress.corpus_fingerprint = corpus_fingerprint;
             progress.corpus_bytes = file_size;
