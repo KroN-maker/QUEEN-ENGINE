@@ -417,7 +417,8 @@ struct Model::Impl {
     }
 
     ForwardCache run(const ModelConfig& config,
-                     const std::vector<std::uint32_t>& token_ids) const {
+                     const std::vector<std::uint32_t>& token_ids,
+                     bool last_position_only = false) const {
         if (token_ids.empty()) {
             throw std::invalid_argument("QUEEN model input sequence must not be empty");
         }
@@ -464,9 +465,10 @@ struct Model::Impl {
             }
         }
 
-        cache.logits.assign(sequence,
-                            std::vector<float>(config.vocabulary_size, 0.0F));
-        for (std::size_t position = 0; position < sequence; ++position) {
+        cache.logits.resize(sequence);
+        const std::size_t first_position = last_position_only ? sequence - 1U : 0U;
+        for (std::size_t position = first_position; position < sequence; ++position) {
+            cache.logits[position].assign(config.vocabulary_size, 0.0F);
             for (std::size_t token = 0; token < config.vocabulary_size; ++token) {
                 float score = 0.0F;
                 for (std::size_t channel = 0; channel < width; ++channel) {
@@ -507,6 +509,12 @@ const ModelConfig& Model::config() const noexcept {
 std::vector<std::vector<float>>
 Model::forward(const std::vector<std::uint32_t>& token_ids) const {
     return impl_->run(config_, token_ids).logits;
+}
+
+std::vector<float>
+Model::forward_last_logits(const std::vector<std::uint32_t>& token_ids) const {
+    auto cache = impl_->run(config_, token_ids, true);
+    return std::move(cache.logits.back());
 }
 
 float Model::evaluate_loss(
