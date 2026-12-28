@@ -44,5 +44,38 @@ if(NOT second_output MATCHES "training_complete=true")
     message(FATAL_ERROR "Second run did not finish the resumed epoch:\n${second_output}")
 endif()
 
-file(REMOVE "${CHECKPOINT}")
+# A changed corpus must be rejected by default, but an explicit reset must
+# preserve learned parameters/optimizer state and restart only the data cursor.
+set(CHANGED_CORPUS "${CHECKPOINT}.changed.txt")
+file(READ "${CORPUS}" original_corpus)
+file(WRITE "${CHANGED_CORPUS}" "${original_corpus}\nA new curriculum example.\n")
+execute_process(
+    COMMAND "${TRAINER}" "${CHANGED_CORPUS}" "${CHECKPOINT}"
+        1 0.001 0 0.9 0.999 0.00000001 0.01 2 0
+    RESULT_VARIABLE rejected_result
+    OUTPUT_VARIABLE rejected_output
+    ERROR_VARIABLE rejected_error
+)
+if(rejected_result EQUAL 0 OR NOT "${rejected_error}" MATCHES "corpus content or train/validation split changed")
+    message(FATAL_ERROR "Changed corpus was not rejected by default:\n${rejected_output}\n${rejected_error}")
+endif()
+
+execute_process(
+    COMMAND "${TRAINER}" "${CHANGED_CORPUS}" "${CHECKPOINT}"
+        1 0.001 0 0.9 0.999 0.00000001 0.01 2 0 true
+    RESULT_VARIABLE reset_result
+    OUTPUT_VARIABLE reset_output
+    ERROR_VARIABLE reset_error
+)
+if(NOT reset_result EQUAL 0)
+    message(FATAL_ERROR "Explicit changed-corpus fine-tuning failed:\n${reset_output}\n${reset_error}")
+endif()
+if(NOT reset_output MATCHES "cursor_reset_for_new_corpus=true")
+    message(FATAL_ERROR "Changed-corpus run did not report cursor reset:\n${reset_output}")
+endif()
+if(NOT reset_output MATCHES "training_complete=true")
+    message(FATAL_ERROR "Changed-corpus fine-tuning did not complete:\n${reset_output}")
+endif()
+
+file(REMOVE "${CHECKPOINT}" "${CHANGED_CORPUS}")
 message(STATUS "QUEEN exact resume integration test passed")
