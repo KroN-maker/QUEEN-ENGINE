@@ -234,7 +234,7 @@ int main(int argc, char** argv) {
         config.embedding_dim = 64U;
         config.layer_count = 2U;
         config.attention_head_count = 4U;
-        config.initialization_seed = 8192U;
+        config.initialization_seed = tokenizer.fingerprint();
 
         std::unique_ptr<queen::neural::Model> model;
         const bool checkpoint_exists = std::filesystem::exists(checkpoint_path);
@@ -245,7 +245,8 @@ int main(int argc, char** argv) {
                 model->config().context_length != config.context_length ||
                 model->config().embedding_dim != config.embedding_dim ||
                 model->config().layer_count != config.layer_count ||
-                model->config().attention_head_count != config.attention_head_count) {
+                model->config().attention_head_count != config.attention_head_count ||
+                model->config().initialization_seed != config.initialization_seed) {
                 throw std::runtime_error(
                     "QUEEN BPE checkpoint dimensions do not match the 8192-token architecture; "
                     "the legacy byte checkpoint is intentionally not reused");
