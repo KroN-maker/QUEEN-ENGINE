@@ -78,6 +78,11 @@ on:
         required: true
         default: true
         type: boolean
+      reset_cursor_on_corpus_change:
+        description: "Keep learned weights and AdamW state but restart the data cursor when the corpus has changed"
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -215,6 +220,7 @@ jobs:
           ADAMW_WEIGHT_DECAY: ${{ inputs.weight_decay }}
           MINI_BATCH_SIZE: ${{ inputs.mini_batch_size }}
           MAX_UPDATES_PER_RUN: ${{ inputs.max_updates_per_run }}
+          RESET_CURSOR_ON_CORPUS_CHANGE: ${{ inputs.reset_cursor_on_corpus_change }}
         run: |
           set -euo pipefail
           if [ "$USE_TATOEBA" = "true" ]; then
@@ -222,13 +228,13 @@ jobs:
               "$TRAIN_PATH" "$VALIDATION_PATH" "weights/queen_transformer.ckpt" \
               "$EPOCHS" "$LEARNING_RATE" "$CHECKPOINT_EVERY_STEPS" \
               "$ADAMW_BETA1" "$ADAMW_BETA2" "$ADAMW_EPSILON" \
-              "$ADAMW_WEIGHT_DECAY" "$MINI_BATCH_SIZE" "$MAX_UPDATES_PER_RUN" | tee training.log
+              "$ADAMW_WEIGHT_DECAY" "$MINI_BATCH_SIZE" "$MAX_UPDATES_PER_RUN" "$RESET_CURSOR_ON_CORPUS_CHANGE" | tee training.log
           else
             ./build/queen_transformer_train \
               "$CORPUS_PATH" "weights/queen_transformer.ckpt" \
               "$EPOCHS" "$LEARNING_RATE" "$CHECKPOINT_EVERY_STEPS" \
               "$ADAMW_BETA1" "$ADAMW_BETA2" "$ADAMW_EPSILON" \
-              "$ADAMW_WEIGHT_DECAY" "$MINI_BATCH_SIZE" "$MAX_UPDATES_PER_RUN" | tee training.log
+              "$ADAMW_WEIGHT_DECAY" "$MINI_BATCH_SIZE" "$MAX_UPDATES_PER_RUN" "$RESET_CURSOR_ON_CORPUS_CHANGE" | tee training.log
           fi
 
       - name: Write training summary
@@ -248,6 +254,7 @@ jobs:
           MINI_BATCH_SIZE: ${{ inputs.mini_batch_size }}
           MAX_UPDATES_PER_RUN: ${{ inputs.max_updates_per_run }}
           RESUME: ${{ inputs.resume }}
+          RESET_CURSOR_ON_CORPUS_CHANGE: ${{ inputs.reset_cursor_on_corpus_change }}
         run: |
           {
             echo "## QUEEN Cloud Trainer"
@@ -268,6 +275,7 @@ jobs:
             echo "- Mini-batch size: $MINI_BATCH_SIZE windows per update"
             echo "- Maximum updates this run: $MAX_UPDATES_PER_RUN (0 = unlimited)"
             echo "- Resume enabled: $RESUME"
+            echo "- Reset cursor on changed corpus: $RESET_CURSOR_ON_CORPUS_CHANGE"
             echo
             echo "### Trainer output"
             if [ -f training.log ]; then
