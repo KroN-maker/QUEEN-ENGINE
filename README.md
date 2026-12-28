@@ -18,6 +18,8 @@ QUEEN also contains a separate trainable byte-level bigram baseline and explicit
 
 The new BPE path adds a reversible, bilingual byte-fallback tokenizer with an 8,192-ID model capacity. It learns up to 7,936 merge rules from the training partition only; when a corpus supports fewer merges, unused IDs remain reserved and are masked from generation. The separate BPE Transformer uses its own 8,192-row embedding/output vocabulary and a new checkpoint path, so the existing 256-byte checkpoint is never resized or overwritten. The tokenizer file and matching checkpoint are restored and published together.
 
+The KRONIX Android JNI runtime can now load the BPE checkpoint and its matching .bpe tokenizer as a pair. It encodes prompts and decodes generated subword tokens with the same merge table, masks reserved IDs during sampling, and restores the selected pair on app restart. The legacy 256-byte model import remains supported. In Settings → Brain, choose “Import BPE model 8192”, then select the matching checkpoint and tokenizer from one training artifact.
+
 The inference path now uses top-k/temperature sampling and a no-repeat n-gram constraint in the KRONIX Android adapter. This can reduce generation loops, but it does not add knowledge or fix weak model weights. See [docs/GENERATION.md](docs/GENERATION.md).
 
 ## Transformer training
