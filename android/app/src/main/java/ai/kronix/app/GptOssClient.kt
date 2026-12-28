@@ -18,7 +18,7 @@ class GptOssClient(
     private val timeoutMs: Int = 120_000
 ) {
     fun isConfigured(): Boolean =
-        baseUrl.startsWith("https://") || baseUrl.startsWith("http://10.0.2.2:")
+        baseUrl.startsWith("https://")
 
     fun reply(userText: String, systemPrompt: String = DEFAULT_SYSTEM_PROMPT): String {
         require(isConfigured()) {
