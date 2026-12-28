@@ -31,7 +31,7 @@ Do not expose an unauthenticated inference server to the public internet. Put it
 
 The client appends `/chat/completions`. The model defaults to `openai/gpt-oss-20b`. The adapter does not bundle weights and does not silently fall back to another provider.
 
-The existing KRONIX screen still uses the local QUEEN checkpoint until an explicit endpoint/settings UI is wired and the owner chooses to enable remote inference. This prevents accidental network calls, hidden billing, or replacing the working local path.
+KRONIX now includes a cloud-settings button (☁) in the model header. The owner can enter an HTTPS base URL, model name, and optional bearer token. Saving a URL explicitly enables remote requests; choosing Disable returns to the local QUEEN checkpoint. The bearer token is kept in app memory only and is cleared when the process exits. The default remains local/offline until the owner configures a server.
 
 ## Suggested acceptance checks before enabling it in KRONIX
 
