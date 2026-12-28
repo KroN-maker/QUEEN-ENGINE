@@ -151,19 +151,18 @@ Java_ai_kronix_app_MainActivity_nativeGenerate(JNIEnv* env, jobject, jstring pro
                 context.erase(context.begin(),
                               context.end() - static_cast<std::ptrdiff_t>(context_limit));
             }
-            const auto logits = g_model->forward(context);
-            if (logits.empty() ||
-                logits.back().size() != g_model->config().vocabulary_size) {
+            const auto logits = g_model->forward_last_logits(context);
+            if (logits.size() != g_model->config().vocabulary_size) {
                 throw std::runtime_error("Размер выходного словаря модели некорректен");
             }
 
             std::vector<float> sampling_logits;
             if (g_bpe_tokenizer) {
                 const auto active = g_bpe_tokenizer->active_vocabulary_size();
-                sampling_logits.assign(logits.back().begin(),
-                    logits.back().begin() + static_cast<std::ptrdiff_t>(active));
+                sampling_logits.assign(logits.begin(),
+                    logits.begin() + static_cast<std::ptrdiff_t>(active));
             } else {
-                sampling_logits = logits.back();
+                sampling_logits = logits;
             }
 
             const queen::neural::SamplingConfig sampling_config{0.8F, 40U, 5U};
