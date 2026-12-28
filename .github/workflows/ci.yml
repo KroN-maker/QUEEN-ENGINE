@@ -28,6 +28,71 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  exam-saved-queen:
+    name: Run exam on saved QUEEN Transformer checkpoint
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v6
+      - name: Configure exam build
+        run: cmake -S . -B build -DQUEEN_BUILD_TESTS=OFF -DQUEEN_BUILD_TOOLS=ON
+      - name: Build saved-model exam
+        run: cmake --build build --target queen_model_exam --parallel 2
+      - name: Download newest saved QUEEN checkpoint
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run_ids="$(gh run list \
+            --workflow queen-cloud-trainer.yml \
+            --branch main \
+            --limit 20 \
+            --json databaseId \
+            --jq '.[].databaseId')"
+          found=false
+          while IFS= read -r run_id; do
+            [ -n "$run_id" ] || continue
+            rm -rf queen-checkpoint
+            echo "Checking saved checkpoint from training run $run_id"
+            if gh run download "$run_id" \
+              --name queen-checkpoint \
+              --dir queen-checkpoint \
+              --repo "$GITHUB_REPOSITORY"; then
+              if [ -s queen-checkpoint/queen_transformer.ckpt ]; then
+                found=true
+                echo "Using checkpoint from training run $run_id"
+                break
+              fi
+            fi
+          done <<< "$run_ids"
+          if [ "$found" != true ]; then
+            echo "::error::No retained queen-checkpoint artifact was found in the latest 20 trainer runs."
+            exit 1
+          fi
+      - name: Run exam against the real saved weights
+        run: |
+          set -o pipefail
+          ./build/queen_model_exam queen-checkpoint/queen_transformer.ckpt | tee queen-exam.log
+      - name: Add exam results to run summary
+        if: always() && hashFiles('queen-exam.log') != ''
+        run: |
+          {
+            echo "## QUEEN saved-model exam"
+            echo
+            cat queen-exam.log
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload exam report
+        if: always() && hashFiles('queen-exam.log') != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: queen-saved-model-exam
+          path: queen-exam.log
+          if-no-files-found: error
+          retention-days: 30
+
   build-kronix-android:
     runs-on: ubuntu-latest
     steps:
