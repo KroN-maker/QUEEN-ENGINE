@@ -165,6 +165,7 @@ class MainActivity : Activity() {
     private fun showChatPreserving() {
         val old = input.text.toString()
         showChat()
+        restoreHistory()
         input.setText(old)
         input.setSelection(old.length)
     }
