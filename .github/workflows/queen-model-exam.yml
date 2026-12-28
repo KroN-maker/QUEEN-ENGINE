@@ -4,6 +4,8 @@ on:
   push:
     paths:
       - "tools/queen_model_exam.cpp"
+      - "tools/queen_dialogue_curriculum.py"
+      - "tests/test_queen_dialogue_curriculum.py"
       - "CMakeLists.txt"
       - ".github/workflows/queen-model-exam.yml"
   workflow_dispatch:
@@ -31,6 +33,8 @@ jobs:
           echo "Restoring the newest successful QUEEN training run: $training_run_id"
           gh run download "$training_run_id" --name queen-checkpoint --dir saved-model --repo "$GITHUB_REPOSITORY"
           test -s saved-model/queen_transformer.ckpt
+      - name: Test original QUEEN dialogue and reasoning curriculum
+        run: python3 tests/test_queen_dialogue_curriculum.py
       - name: Configure and build the model exam
         run: |
           cmake -S . -B build -DQUEEN_BUILD_TESTS=OFF -DQUEEN_BUILD_TOOLS=ON
