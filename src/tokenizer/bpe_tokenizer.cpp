@@ -74,6 +74,13 @@ BpeTokenizer::BpeTokenizer(const std::filesystem::path& model_path) {
         throw std::runtime_error("QUEEN BPE tokenizer magic is invalid");
     }
 
+    // Stable non-cryptographic identity: used to reject mismatched checkpoint/tokenizer pairs.
+    fingerprint_ = 14695981039346656037ULL;
+    for (const unsigned char byte : bytes) {
+        fingerprint_ ^= byte;
+        fingerprint_ *= 1099511628211ULL;
+    }
+
     std::size_t offset = 8U;
     vocabulary_size_ = read_u32(bytes, offset);
     const std::uint32_t count = read_u32(bytes, offset);
@@ -201,6 +208,10 @@ std::uint32_t BpeTokenizer::active_vocabulary_size() const noexcept {
 
 std::uint32_t BpeTokenizer::merge_count() const noexcept {
     return static_cast<std::uint32_t>(merges_.size());
+}
+
+std::uint64_t BpeTokenizer::fingerprint() const noexcept {
+    return fingerprint_;
 }
 
 } // namespace queen::tokenizer
