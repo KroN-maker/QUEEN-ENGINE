@@ -365,7 +365,7 @@ class MainActivity : Activity() {
         import.addView(text("Старая byte-модель: один файл .ckpt (256 байт-токенов).", 12f, secondaryText).apply { setPadding(0,dp(4),0,dp(10)) })
         import.addView(pill("Импортировать старую .ckpt").apply { setOnClickListener { chooseModel() } })
         import.addView(text("Новая BPE-модель: сначала выбери checkpoint .ckpt, затем соответствующий словарь .bpe из того же запуска обучения.", 12f, secondaryText).apply { setPadding(0,dp(12),0,dp(8)) })
-        import.addView(pill("Импортировать BPE-модель 8192", true).apply { setOnClickListener { chooseBpeCheckpoint() } })
+        import.addView(pill("Импортировать BPE-модель 8K / 16K", true).apply { setOnClickListener { chooseBpeCheckpoint() } })
         content.addView(import, LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(10) })
         content.addView(pill("Библиотека памяти").apply { setOnClickListener { showLibrary() } }, LinearLayout.LayoutParams(-2,-2).apply { topMargin=dp(12) })
         content.addView(pill("Назад в чат").apply { setOnClickListener { showChat() } }, LinearLayout.LayoutParams(-2,-2).apply { topMargin=dp(8) })
