@@ -91,7 +91,8 @@ TokenStream load_token_stream(const std::filesystem::path& path) {
     const std::uint32_t target_vocabulary = read_u32(input);
     const std::uint32_t active_vocabulary = read_u32(input);
     const std::uint64_t count = read_u64(input);
-    if (target_vocabulary != queen::tokenizer::BpeTokenizer::kTargetVocabularySize ||
+    if (target_vocabulary != queen::tokenizer::BpeTokenizer::kTargetVocabularySize &&
+        target_vocabulary != queen::tokenizer::BpeTokenizer::kMaximumVocabularySize ||
         active_vocabulary < queen::tokenizer::BpeTokenizer::kBaseVocabularySize ||
         active_vocabulary > target_vocabulary ||
         count < 2U ||
@@ -229,7 +230,7 @@ int main(int argc, char** argv) {
         fingerprint = combine_hash(fingerprint, hash_file(tokenizer_path));
 
         queen::neural::ModelConfig config;
-        config.vocabulary_size = queen::tokenizer::BpeTokenizer::kTargetVocabularySize;
+        config.vocabulary_size = tokenizer.vocabulary_size();
         config.context_length = 128U;
         config.embedding_dim = 64U;
         config.layer_count = 2U;
@@ -248,7 +249,7 @@ int main(int argc, char** argv) {
                 model->config().attention_head_count != config.attention_head_count ||
                 model->config().initialization_seed != config.initialization_seed) {
                 throw std::runtime_error(
-                    "QUEEN BPE checkpoint dimensions do not match the 8192-token architecture; "
+                    "QUEEN BPE checkpoint dimensions do not match the selected BPE architecture; "
                     "the legacy byte checkpoint is intentionally not reused");
             }
         } else {
