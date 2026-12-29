@@ -14,6 +14,7 @@ public:
     static constexpr std::uint32_t kBaseVocabularySize = 256U;
     static constexpr std::uint32_t kTargetVocabularySize = 8192U;
     static constexpr std::uint32_t kMaximumVocabularySize = 16384U;
+    static constexpr std::uint32_t kMaximumVocabularySize = 16384U;
 
     explicit BpeTokenizer(const std::filesystem::path& model_path);
 
