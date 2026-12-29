@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Iterable
 
 TARGET_VOCAB = 8192
+SUPPORTED_VOCABS = (8192, 16384)
 BASE_VOCAB = 256
 BPE_MAGIC = b"QNBPE01\0"
 TOK_MAGIC = b"QNTOK01\0"
@@ -37,8 +38,8 @@ def apply_pair(sequence: list[int], pair: tuple[int, int], merged: int) -> list[
 
 
 def train_bpe(data: bytes, target_vocab: int = TARGET_VOCAB) -> list[tuple[int, int]]:
-    if target_vocab != TARGET_VOCAB:
-        raise ValueError(f"QUEEN BPE currently requires target vocabulary {TARGET_VOCAB}")
+    if target_vocab not in SUPPORTED_VOCABS:
+        raise ValueError(f"QUEEN BPE supports vocabulary sizes {SUPPORTED_VOCABS}")
     if not data:
         raise ValueError("training corpus is empty")
     if b"\0" in data:
@@ -177,7 +178,7 @@ def load_tokenizer(path: Path) -> list[tuple[int, int]]:
     if len(raw) < 16:
         raise ValueError(f"BPE tokenizer file is truncated: {path}")
     magic, target, count = struct.unpack("<8sII", raw[:16])
-    if magic != BPE_MAGIC or target != TARGET_VOCAB or len(raw) != 16 + count * 8:
+    if magic != BPE_MAGIC or target not in SUPPORTED_VOCABS or len(raw) != 16 + count * 8:
         raise ValueError(f"BPE tokenizer file has an invalid header: {path}")
     merges = [struct.unpack_from("<II", raw, 16 + index * 8)
               for index in range(count)]
@@ -187,19 +188,23 @@ def load_tokenizer(path: Path) -> list[tuple[int, int]]:
             raise ValueError("BPE tokenizer merge references a token not created yet")
     return merges
 
-def save_tokenizer(path: Path, merges: list[tuple[int, int]]) -> None:
+def save_tokenizer(path: Path, merges: list[tuple[int, int]],
+                   target_vocab: int = TARGET_VOCAB) -> None:
+    if target_vocab not in SUPPORTED_VOCABS or len(merges) > target_vocab - BASE_VOCAB:
+        raise ValueError("BPE merge count exceeds the selected vocabulary size")
     with path.open("wb") as stream:
-        stream.write(struct.pack("<8sII", BPE_MAGIC, TARGET_VOCAB, len(merges)))
+        stream.write(struct.pack("<8sII", BPE_MAGIC, target_vocab, len(merges)))
         for left, right in merges:
             stream.write(struct.pack("<II", left, right))
 
 
 def encode_file(source: bytes, output_path: Path,
-                merges: list[tuple[int, int]]) -> int:
+                merges: list[tuple[int, int]],
+                target_vocab: int = TARGET_VOCAB) -> int:
     count = 0
     buffer: list[int] = []
     with output_path.open("wb+") as stream:
-        stream.write(struct.pack("<8sIIQ", TOK_MAGIC, TARGET_VOCAB,
+        stream.write(struct.pack("<8sIIQ", TOK_MAGIC, target_vocab,
                                  BASE_VOCAB + len(merges), 0))
         for match in SEGMENT_RE.finditer(source):
             buffer.extend(encode_segment(match.group(), merges))
@@ -211,7 +216,7 @@ def encode_file(source: bytes, output_path: Path,
             stream.write(struct.pack(f"<{len(buffer)}I", *buffer))
             count += len(buffer)
         stream.seek(0)
-        stream.write(struct.pack("<8sIIQ", TOK_MAGIC, TARGET_VOCAB,
+        stream.write(struct.pack("<8sIIQ", TOK_MAGIC, target_vocab,
                                  BASE_VOCAB + len(merges), count))
     return count
 
@@ -248,6 +253,7 @@ def main() -> int:
     parser.add_argument("--validation-out", type=Path, required=True)
     parser.add_argument("--tokenizer-out", type=Path, required=True)
     parser.add_argument("--tokenizer-in", type=Path, help="reuse a previously trained tokenizer without changing token IDs")
+    parser.add_argument("--vocab-size", type=int, choices=SUPPORTED_VOCABS, help="target vocabulary size (default: 8192)")
     parser.add_argument("--manifest-out", type=Path)
     args = parser.parse_args()
 
@@ -261,19 +267,29 @@ def main() -> int:
         train_data = read_utf8(args.train)
         validation_data = read_utf8(args.validation)
 
-    merges = load_tokenizer(args.tokenizer_in) if args.tokenizer_in else train_bpe(train_data)
+    if args.tokenizer_in:
+        raw_header = args.tokenizer_in.read_bytes()[:16]
+        if len(raw_header) != 16:
+            raise ValueError("BPE tokenizer file has an invalid header")
+        _, target_vocab, _ = struct.unpack("<8sII", raw_header)
+        if target_vocab not in SUPPORTED_VOCABS or (args.vocab_size is not None and args.vocab_size != target_vocab):
+            raise ValueError("requested vocabulary size does not match the reused tokenizer")
+        merges = load_tokenizer(args.tokenizer_in)
+    else:
+        target_vocab = args.vocab_size or TARGET_VOCAB
+        merges = train_bpe(train_data, target_vocab)
     args.tokenizer_out.parent.mkdir(parents=True, exist_ok=True)
     args.train_out.parent.mkdir(parents=True, exist_ok=True)
     args.validation_out.parent.mkdir(parents=True, exist_ok=True)
     if not args.tokenizer_in:
-        save_tokenizer(args.tokenizer_out, merges)
+        save_tokenizer(args.tokenizer_out, merges, target_vocab)
     else:
         args.tokenizer_out.write_bytes(args.tokenizer_in.read_bytes())
-    train_tokens = encode_file(train_data, args.train_out, merges)
-    validation_tokens = encode_file(validation_data, args.validation_out, merges)
+    train_tokens = encode_file(train_data, args.train_out, merges, target_vocab)
+    validation_tokens = encode_file(validation_data, args.validation_out, merges, target_vocab)
 
     summary = {
-        "target_vocabulary_size": TARGET_VOCAB,
+        "target_vocabulary_size": target_vocab,
         "active_vocabulary_size": BASE_VOCAB + len(merges),
         "learned_merges": len(merges),
         "train_bytes": len(train_data),
