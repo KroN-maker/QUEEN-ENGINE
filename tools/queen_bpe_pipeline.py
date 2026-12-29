@@ -179,7 +179,8 @@ def load_tokenizer(path: Path) -> list[tuple[int, int]]:
     if len(raw) < 16:
         raise ValueError(f"BPE tokenizer file is truncated: {path}")
     magic, target, count = struct.unpack("<8sII", raw[:16])
-    if magic != BPE_MAGIC or target not in SUPPORTED_VOCABS or len(raw) != 16 + count * 8:
+    if (magic != BPE_MAGIC or target not in SUPPORTED_VOCABS or
+            count > target - BASE_VOCAB or len(raw) != 16 + count * 8):
         raise ValueError(f"BPE tokenizer file has an invalid header: {path}")
     merges = [struct.unpack_from("<II", raw, 16 + index * 8)
               for index in range(count)]
@@ -254,7 +255,6 @@ def main() -> int:
     parser.add_argument("--validation-out", type=Path, required=True)
     parser.add_argument("--tokenizer-out", type=Path, required=True)
     parser.add_argument("--tokenizer-in", type=Path, help="reuse a previously trained tokenizer without changing token IDs")
-    parser.add_argument("--vocab-size", type=int, choices=SUPPORTED_VOCABS, help="target vocabulary size (default: 8192)")
     parser.add_argument("--vocab-size", type=int, choices=SUPPORTED_VOCABS, help="target vocabulary size (default: 8192)")
     parser.add_argument("--manifest-out", type=Path)
     args = parser.parse_args()
