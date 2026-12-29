@@ -1,0 +1,273 @@
+name: QUEEN BPE 16K Trainer
+
+on:
+  workflow_dispatch:
+    inputs:
+      use_tatoeba_cc0:
+        description: "Use the prepared bilingual English/Russian Tatoeba CC0 corpus"
+        required: true
+        default: true
+        type: boolean
+      corpus_path:
+        description: "Single UTF-8 corpus path when Tatoeba mode is disabled"
+        required: true
+        default: "data/training_corpus.txt"
+        type: string
+      train_corpus_path:
+        description: "Prepared Tatoeba training file"
+        required: true
+        default: "build/queen-tatoeba-prepared/train.txt"
+        type: string
+      validation_corpus_path:
+        description: "Prepared Tatoeba validation file"
+        required: true
+        default: "build/queen-tatoeba-prepared/validation.txt"
+        type: string
+      epochs:
+        description: "Additional passes over the BPE-tokenized training data"
+        required: true
+        default: 1
+        type: number
+      learning_rate:
+        description: "AdamW learning rate"
+        required: true
+        default: "0.001"
+        type: string
+      mini_batch_size:
+        description: "Number of token windows per AdamW update (1-128)"
+        required: true
+        default: 4
+        type: number
+      max_updates_per_run:
+        description: "Pause after this many updates; 0 means no limit. Default is a short 100-update batch to protect free minutes."
+        required: true
+        default: 100
+        type: number
+      resume:
+        description: "Restore the newest BPE checkpoint and its matching tokenizer"
+        required: true
+        default: true
+        type: boolean
+      reset_cursor_on_corpus_change:
+        description: "Keep weights/optimizer but reset the data cursor if tokenized data changes"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: queen-bpe-16384-training
+  cancel-in-progress: false
+
+jobs:
+  train:
+    name: Train isolated QUEEN 16K-token BPE model
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Prepare bilingual Tatoeba CC0 corpus
+        if: ${{ inputs.use_tatoeba_cc0 }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 5 --retry-all-errors \
+            https://downloads.tatoeba.org/exports/sentences_CC0.tar.bz2 \
+            --output tatoeba-cc0.tar.bz2
+          python3 tools/queen_tatoeba_cc0.py \
+            --archive tatoeba-cc0.tar.bz2 \
+            --output-dir build/queen-tatoeba-raw
+          python3 tools/queen_math_curriculum.py \
+            --output build/queen-tatoeba-raw/math-grade-1-10.txt \
+            --manifest build/queen-tatoeba-raw/sources.json
+          python3 tools/queen_dialogue_curriculum.py \
+            --output build/queen-tatoeba-raw/dialogue-reasoning-cc0.txt \
+            --manifest build/queen-tatoeba-raw/sources.json
+          python3 tools/queen_knowledge_pipeline.py \
+            --manifest build/queen-tatoeba-raw/sources.json \
+            --output-dir build/queen-tatoeba-prepared \
+            --max-document-mib 1 | tee queen-bpe-corpus-pipeline.log
+
+      - name: Validate selected corpora
+        env:
+          USE_TATOEBA: ${{ inputs.use_tatoeba_cc0 }}
+          CORPUS_PATH: ${{ inputs.corpus_path }}
+          TRAIN_PATH: ${{ inputs.train_corpus_path }}
+          VALIDATION_PATH: ${{ inputs.validation_corpus_path }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import codecs, os
+          from pathlib import Path
+          root = Path.cwd().resolve()
+          paths = [os.environ["TRAIN_PATH"], os.environ["VALIDATION_PATH"]] if os.environ["USE_TATOEBA"] == "true" else [os.environ["CORPUS_PATH"]]
+          for raw in paths:
+              relative = Path(raw)
+              if not raw or relative.is_absolute() or ".." in relative.parts:
+                  raise SystemExit(f"Invalid corpus path: {raw}")
+              corpus = (root / relative).resolve(strict=True)
+              if not corpus.is_relative_to(root) or not corpus.is_file():
+                  raise SystemExit(f"Corpus path is not a regular file inside the repository: {raw}")
+              size = corpus.stat().st_size
+              if size < 40:
+                  raise SystemExit(f"Corpus is too small for BPE training: {raw}")
+              decoder = codecs.getincrementaldecoder("utf-8")("strict")
+              with corpus.open("rb") as stream:
+                  while chunk := stream.read(1024 * 1024):
+                      if b"\x00" in chunk:
+                          raise SystemExit(f"Corpus contains NUL bytes: {raw}")
+                      decoder.decode(chunk)
+                  decoder.decode(b"", final=True)
+              print(f"Validated {raw}: {size} bytes")
+          PY
+
+      - name: Configure and build QUEEN
+        run: |
+          cmake -S . -B build -DQUEEN_BUILD_TESTS=ON -DQUEEN_BUILD_TOOLS=ON
+          cmake --build build --parallel 2
+          ctest --test-dir build --output-on-failure
+          python3 -m unittest discover -s tests -p 'test_queen_*.py' -v
+
+      - name: Prepare isolated BPE checkpoint directory
+        run: mkdir -p weights build/queen-bpe
+
+      - name: Restore BPE checkpoint and matching tokenizer
+        if: ${{ inputs.resume }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          restored=false
+          saw_previous=false
+          previous_run_ids="$(gh run list \
+            --workflow queen-bpe-16k-trainer.yml \
+            --branch "$GITHUB_REF_NAME" \
+            --limit 20 \
+            --json databaseId \
+            --jq '.[].databaseId')"
+          while IFS= read -r previous_run_id; do
+            [ -n "$previous_run_id" ] || continue
+            [ "$previous_run_id" != "$GITHUB_RUN_ID" ] || continue
+            saw_previous=true
+            rm -rf previous-bpe
+            if gh run download "$previous_run_id" \
+              --name queen-bpe-checkpoint \
+              --dir previous-bpe \
+              --repo "$GITHUB_REPOSITORY"; then
+              if [ -s previous-bpe/queen_bpe_16384.ckpt ] && \
+                 [ -s previous-bpe/queen_bpe_16384.bpe ]; then
+                cp previous-bpe/queen_bpe_16384.ckpt weights/queen_bpe_16384.ckpt
+                cp previous-bpe/queen_bpe_16384.bpe weights/queen_bpe_16384.bpe
+                echo "Restored matching BPE checkpoint and tokenizer from run $previous_run_id."
+                restored=true
+                break
+              fi
+            fi
+          done <<< "$previous_run_ids"
+          if [ "$restored" != true ] && [ "$saw_previous" = true ]; then
+            echo "::error::Previous BPE runs exist but no complete checkpoint+tokenizer artifact could be restored."
+            exit 1
+          fi
+          if [ "$restored" != true ]; then
+            echo "No previous 16K BPE checkpoint found; starting a new 16K-token model."
+          fi
+
+      - name: Train or reuse the bilingual BPE tokenizer
+        env:
+          USE_TATOEBA: ${{ inputs.use_tatoeba_cc0 }}
+          CORPUS_PATH: ${{ inputs.corpus_path }}
+          TRAIN_PATH: ${{ inputs.train_corpus_path }}
+          VALIDATION_PATH: ${{ inputs.validation_corpus_path }}
+        run: |
+          set -euo pipefail
+          args=(
+            --vocab-size 16384 \
+            --tokenizer-out build/queen-bpe/queen_bpe_16384.bpe
+            --train-out build/queen-bpe/train.qtk
+            --validation-out build/queen-bpe/validation.qtk
+            --manifest-out build/queen-bpe/manifest.json
+          )
+          if [ -s weights/queen_bpe_16384.bpe ]; then
+            args+=(--tokenizer-in weights/queen_bpe_16384.bpe)
+          fi
+          if [ "$USE_TATOEBA" = "true" ]; then
+            python3 tools/queen_bpe_pipeline.py \
+              --train "$TRAIN_PATH" \
+              --validation "$VALIDATION_PATH" \
+              "${args[@]}"
+          else
+            python3 tools/queen_bpe_pipeline.py \
+              --single "$CORPUS_PATH" \
+              "${args[@]}"
+          fi
+          cp build/queen-bpe/queen_bpe_16384.bpe weights/queen_bpe_16384.bpe
+          cat build/queen-bpe/manifest.json
+
+      - name: Train the separate 16K-vocabulary Transformer
+        env:
+          EPOCHS: ${{ inputs.epochs }}
+          LEARNING_RATE: ${{ inputs.learning_rate }}
+          MINI_BATCH_SIZE: ${{ inputs.mini_batch_size }}
+          MAX_UPDATES: ${{ inputs.max_updates_per_run }}
+          RESET_CURSOR: ${{ inputs.reset_cursor_on_corpus_change }}
+        run: |
+          set -euo pipefail
+          ./build/queen_bpe_transformer_train \
+            build/queen-bpe/train.qtk \
+            build/queen-bpe/validation.qtk \
+            weights/queen_bpe_16384.bpe \
+            weights/queen_bpe_16384.ckpt \
+            "$EPOCHS" "$LEARNING_RATE" "$MINI_BATCH_SIZE" \
+            "$MAX_UPDATES" "$RESET_CURSOR" | tee queen-bpe-training.log
+
+      - name: Examine saved 16K-vocabulary model
+        if: always() && hashFiles('weights/queen_bpe_16384.ckpt') != ''
+        run: |
+          set -o pipefail
+          ./build/queen_bpe_model_exam \
+            weights/queen_bpe_16384.ckpt \
+            weights/queen_bpe_16384.bpe | tee queen-bpe-exam.log
+
+      - name: Write run summary
+        if: always()
+        run: |
+          {
+            echo "## QUEEN BPE 16K training"
+            echo
+            if [ -f build/queen-bpe/manifest.json ]; then
+              cat build/queen-bpe/manifest.json
+            fi
+            echo
+            echo "### Trainer output"
+            if [ -f queen-bpe-training.log ]; then
+              grep -E '^(QUEEN BPE|target_vocabulary_size=|active_vocabulary_size=|learned_merges=|train_tokens=|validation_tokens=|epoch=|training_paused=|training_complete=|checkpoint=)' queen-bpe-training.log || true
+            fi
+            echo
+            echo "### Saved model exam"
+            if [ -f queen-bpe-exam.log ]; then
+              cat queen-bpe-exam.log
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Prepare BPE model artifact
+        if: always() && hashFiles('weights/queen_bpe_16384.ckpt') != '' && hashFiles('weights/queen_bpe_16384.bpe') != ''
+        run: |
+          mkdir -p artifact
+          cp weights/queen_bpe_16384.ckpt artifact/
+          cp weights/queen_bpe_16384.bpe artifact/
+          [ ! -f build/queen-bpe/manifest.json ] || cp build/queen-bpe/manifest.json artifact/
+          [ ! -f queen-bpe-training.log ] || cp queen-bpe-training.log artifact/
+          [ ! -f queen-bpe-exam.log ] || cp queen-bpe-exam.log artifact/
+
+      - name: Upload BPE checkpoint and tokenizer as one artifact
+        if: always() && hashFiles('artifact/queen_bpe_16384.ckpt') != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: queen-bpe-16k-checkpoint
+          path: artifact/*
+          if-no-files-found: error
+          retention-days: 30
