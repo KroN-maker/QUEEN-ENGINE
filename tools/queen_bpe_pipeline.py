@@ -17,6 +17,7 @@ from typing import Iterable
 
 TARGET_VOCAB = 8192
 SUPPORTED_VOCABS = (8192, 16384)
+SUPPORTED_VOCABS = (8192, 16384)
 BASE_VOCAB = 256
 BPE_MAGIC = b"QNBPE01\0"
 TOK_MAGIC = b"QNTOK01\0"
@@ -253,6 +254,7 @@ def main() -> int:
     parser.add_argument("--validation-out", type=Path, required=True)
     parser.add_argument("--tokenizer-out", type=Path, required=True)
     parser.add_argument("--tokenizer-in", type=Path, help="reuse a previously trained tokenizer without changing token IDs")
+    parser.add_argument("--vocab-size", type=int, choices=SUPPORTED_VOCABS, help="target vocabulary size (default: 8192)")
     parser.add_argument("--vocab-size", type=int, choices=SUPPORTED_VOCABS, help="target vocabulary size (default: 8192)")
     parser.add_argument("--manifest-out", type=Path)
     args = parser.parse_args()
