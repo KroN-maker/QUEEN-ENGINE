@@ -1,12 +1,12 @@
-# QUEEN BPE tokenizer and 8192 model line
+# QUEEN BPE tokenizer: 8K and 16K model lines
 
 ## Why this is a separate model
 
 The original tokenizer maps each UTF-8 byte to one of 256 IDs. The original model and its 256-row embedding table remain supported as the legacy byte model.
 
-The BPE path has a model vocabulary capacity of 8,192 IDs. IDs 0–255 always represent raw bytes. IDs 256–8,191 are reserved for merge products learned from the training partition. The tokenizer may learn fewer than 7,936 merges when the corpus does not contain enough repeated pairs; unused IDs stay reserved and are never sampled. This avoids pretending that an untrained ID is a learned wordpiece.
+The BPE path supports independent 8,192-ID and 16,384-ID model lines. The default trainer remains 8K; the dedicated `queen-bpe-16k-trainer.yml` workflow builds the 16K line. IDs 0–255 always represent raw bytes. IDs 256–8,191 are reserved for merge products learned from the training partition. The tokenizer may learn fewer than 7,936 merges when the corpus does not contain enough repeated pairs; unused IDs stay reserved and are never sampled. This avoids pretending that an untrained ID is a learned wordpiece.
 
-The BPE path creates a new Transformer checkpoint with vocabulary_size=8192. Do not point the legacy byte trainer at this checkpoint, or point the BPE trainer at the legacy 256-token checkpoint.
+The BPE path creates a new Transformer checkpoint with vocabulary_size=8192 or 16384. Do not point the legacy byte trainer at this checkpoint, or point the BPE trainer at the legacy 256-token checkpoint.
 
 ## Tokenizer training
 
@@ -26,7 +26,7 @@ For one corpus, use --single; the final 10% is held out before tokenizer trainin
 The tokenizer model is a compact binary file:
 
 - 8-byte magic: QNBPE01 followed by a NUL byte;
-- uint32 target vocabulary size (currently 8,192);
+- uint32 target vocabulary size (8,192 or 16,384);
 - uint32 merge count;
 - for each merge, uint32 left token ID and uint32 right token ID.
 
@@ -65,12 +65,17 @@ A tokenizer exam is not a language-understanding exam. A checkpoint that loads a
 
 ## KRONIX Android runtime
 
-The Android native runtime links the same BPE tokenizer source as the desktop trainer. In Settings → Brain, choose **Import BPE model 8192**. Select the matching .ckpt first, then the .bpe tokenizer from the same training artifact. The app validates both before storing the active pair in its private app files and SharedPreferences.
+The Android native runtime links the same BPE tokenizer source as the desktop trainer and accepts both 8K and 16K checkpoints. In Settings → Brain, choose **Import BPE model 8K / 16K**. Select the matching .ckpt first, then the .bpe tokenizer from the same training artifact. The app validates both before storing the active pair in its private app files and SharedPreferences.
 
-On the next launch, KRONIX restores that saved checkpoint/tokenizer pair automatically. During generation it BPE-encodes the user prompt, runs the 8,192-row Transformer, masks reserved (not yet learned) IDs from sampling, and decodes generated IDs through the matching tokenizer. The legacy one-file 256-byte .ckpt import remains available and continues to use the byte tokenizer.
+On the next launch, KRONIX restores that saved checkpoint/tokenizer pair automatically. During generation it BPE-encodes the user prompt, runs the matching 8,192- or 16,384-row Transformer, masks reserved (not yet learned) IDs from sampling, and decodes generated IDs through the matching tokenizer. The legacy one-file 256-byte .ckpt import remains available and continues to use the byte tokenizer.
 
-Never mix a checkpoint from one training run with a tokenizer from another run: token IDs are defined by the exact merge table saved in the .bpe file. The app now rejects mismatched pairs using the stored tokenizer fingerprint, even when both files advertise an 8,192-ID vocabulary.
+Never mix a checkpoint from one training run with a tokenizer from another run: token IDs are defined by the exact merge table saved in the .bpe file. The app now rejects mismatched pairs using the stored tokenizer fingerprint, even when both files advertise an 8,192- or 16,384-ID vocabulary.
 
 ## Limitations
 
 BPE reduces the number of model positions needed to represent common text pieces; it does not add knowledge by itself. The current model dimensions remain small (context 128, embedding 64, two Transformer layers). The size and quality of the bilingual corpus, the dialogue format, the number of updates, and measured validation behavior remain major limits. The BPE model begins with fresh random weights; the old byte-model weights are not resized or copied into it.
+
+
+## Building the 16K line
+
+Run **Actions → QUEEN BPE 16K Trainer → Run workflow**. This workflow uses `--vocab-size 16384`, stores its checkpoint/tokenizer under `queen_bpe_16384.*`, and uploads a separate `queen-bpe-16k-checkpoint` artifact. It never restores or overwrites the 8K checkpoint. A 16K checkpoint starts from fresh weights and must be imported together with its matching `.bpe` file.
