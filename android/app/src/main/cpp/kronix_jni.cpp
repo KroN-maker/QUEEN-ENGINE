@@ -102,7 +102,7 @@ Java_ai_kronix_app_MainActivity_nativeLoadBpeModel(
         auto tokenizer = std::make_unique<queen::tokenizer::BpeTokenizer>(tokenizer_file);
         auto loaded = queen::neural::Model::load(model_file);
         const auto& cfg = loaded.config();
-        if (cfg.vocabulary_size != queen::tokenizer::BpeTokenizer::kTargetVocabularySize ||
+        if (cfg.vocabulary_size != tokenizer->vocabulary_size() ||
             tokenizer->vocabulary_size() != cfg.vocabulary_size ||
             cfg.initialization_seed != tokenizer->fingerprint()) {
             return env->NewStringUTF("Checkpoint не соответствует этому BPE-словарю. Выбери обе части одной пары из одного запуска обучения.");
@@ -114,7 +114,8 @@ Java_ai_kronix_app_MainActivity_nativeLoadBpeModel(
         g_bpe_tokenizer = std::move(tokenizer);
 
         const std::string message =
-            "Новая BPE-модель QUEEN загружена. Ёмкость: 8192 токена, активных: " +
+            "Новая BPE-модель QUEEN загружена. Ёмкость: " +
+            std::to_string(cfg.vocabulary_size) + " токенов, активных: " +
             std::to_string(active_vocabulary) + ", контекст: " +
             std::to_string(cfg.context_length) + ", шагов: " +
             std::to_string(g_model->training_steps()) + ".";
