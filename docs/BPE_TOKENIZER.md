@@ -4,7 +4,7 @@
 
 The original tokenizer maps each UTF-8 byte to one of 256 IDs. The original model and its 256-row embedding table remain supported as the legacy byte model.
 
-The BPE path supports independent 8,192-ID and 16,384-ID model lines. The default trainer remains 8K; the dedicated `queen-bpe-16k-trainer.yml` workflow builds the 16K line. IDs 0–255 always represent raw bytes. IDs 256–8,191 are reserved for merge products learned from the training partition. The tokenizer may learn fewer than 7,936 merges when the corpus does not contain enough repeated pairs; unused IDs stay reserved and are never sampled. This avoids pretending that an untrained ID is a learned wordpiece.
+The BPE path supports independent 8,192-ID and 16,384-ID model lines. The default trainer remains 8K; the dedicated `queen-bpe-16k-trainer.yml` workflow builds the 16K line. IDs 0–255 always represent raw bytes. IDs 256 through the selected vocabulary limit minus one are reserved for merge products learned from the training partition. The tokenizer may learn fewer than 7,936 merges for 8K or 16,128 merges for 16K when the corpus does not contain enough repeated pairs; unused IDs stay reserved and are never sampled. This avoids pretending that an untrained ID is a learned wordpiece.
 
 The BPE path creates a new Transformer checkpoint with vocabulary_size=8192 or 16384. Do not point the legacy byte trainer at this checkpoint, or point the BPE trainer at the legacy 256-token checkpoint.
 
