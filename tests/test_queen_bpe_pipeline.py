@@ -76,18 +76,6 @@ class QueenBpePipelineTests(unittest.TestCase):
             self.assertEqual(target, 16384)
             self.assertLessEqual(count, 16384 - 256)
 
-    def test_16k_tokenizer_capacity_is_supported(self):
-        corpus = (("Привет hello 16k tokenizer.\\n" * 80) +
-                  ("QUEEN learns Russian and English.\\n" * 80)).encode("utf-8")
-        merges = BPE.train_bpe(corpus, target_vocab=16384)
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "queen_16k.bpe"
-            BPE.save_tokenizer(path, merges, target_vocab=16384)
-            magic, target, count = struct.unpack("<8sII", path.read_bytes()[:16])
-            self.assertEqual(magic, BPE.BPE_MAGIC)
-            self.assertEqual(target, 16384)
-            self.assertLessEqual(count, 16384 - 256)
-
 
 if __name__ == "__main__":
     unittest.main()
