@@ -155,7 +155,7 @@ jobs:
             saw_previous=true
             rm -rf previous-bpe
             if gh run download "$previous_run_id" \
-              --name queen-bpe-checkpoint \
+              --name queen-bpe-16k-checkpoint \
               --dir previous-bpe \
               --repo "$GITHUB_REPOSITORY"; then
               if [ -s previous-bpe/queen_bpe_16384.ckpt ] && \
