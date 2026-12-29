@@ -94,3 +94,8 @@ See [docs/QUEEN_CLOUD_TRAINER.md](docs/QUEEN_CLOUD_TRAINER.md) for setup steps, 
 5. Honest capability reporting: untrained checkpoints are never presented as a trained assistant.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/TRANSFORMER_GRADIENTS.md](docs/TRANSFORMER_GRADIENTS.md), [docs/TRANSFORMER_TRAINER.md](docs/TRANSFORMER_TRAINER.md), and [docs/TRAINING_BASELINE.md](docs/TRAINING_BASELINE.md).
+
+
+## QUEEN BPE 16K
+
+A separate 16,384-token BPE model line is available through [Actions → QUEEN BPE 16K Trainer](https://github.com/KroN-maker/QUEEN-ENGINE/actions/workflows/queen-bpe-16k-trainer.yml). It uses its own `queen_bpe_16384.ckpt` and `.bpe` files; the existing 8K checkpoint and trainer remain separate. KRONIX accepts both checkpoint sizes and requires the matching tokenizer file when importing a BPE model.
