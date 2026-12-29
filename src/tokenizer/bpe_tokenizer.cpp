@@ -84,7 +84,8 @@ BpeTokenizer::BpeTokenizer(const std::filesystem::path& model_path) {
     std::size_t offset = 8U;
     vocabulary_size_ = read_u32(bytes, offset);
     const std::uint32_t count = read_u32(bytes, offset);
-    if (vocabulary_size_ != kTargetVocabularySize ||
+    if ((vocabulary_size_ != kTargetVocabularySize &&
+         vocabulary_size_ != kMaximumVocabularySize) ||
         count > vocabulary_size_ - kBaseVocabularySize ||
         file_size != 16ULL + static_cast<std::uint64_t>(count) * 8ULL) {
         throw std::runtime_error("QUEEN BPE tokenizer header or merge count is invalid");
